@@ -2018,3 +2018,174 @@ body.privacy .chart:hover {
 .energy__status:empty {
   margin: 0;
 }
+
+/* Energy tab — Solar view (design 2026-11-28-solar-sizing) */
+.energy__plan {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.energy__plan-toggle {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.energy__plan-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.energy__plan-summary,
+.energy__plan-prompt {
+  margin: 0;
+}
+.energy__plan-sub {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+.energy__days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.energy__days legend {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0 0.25rem;
+}
+.energy__quotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.energy__quotes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+.energy__solar-lines p {
+  margin: 0 0 0.5rem;
+}
+.energy__solar-lines p:last-child {
+  margin-bottom: 0;
+}
+.energy__best {
+  font-weight: 600;
+}
+.energy__tariff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.energy__tariffs {
+  flex-wrap: wrap;
+}
+.energy__tariffs .segmented__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.energy__tab-note {
+  display: block;
+  font-size: 0.75rem;
+}
+.energy__caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding-bottom: 0.5rem;
+}
+.energy__solar-grid th[scope='row'] {
+  white-space: nowrap;
+}
+.energy__solar-grid td {
+  padding: 0.25rem;
+}
+.energy__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  min-width: 7.5rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+  cursor: pointer;
+}
+.energy__cell:hover {
+  border-color: var(--muted);
+}
+.energy__cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.energy__cell.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.energy__cell--best {
+  border-color: var(--accent);
+}
+.energy__cell-main {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.energy__cell-sub {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.energy__star {
+  color: var(--accent);
+}
+.energy__gain--up {
+  color: var(--ok);
+}
+.energy__gain--down {
+  color: var(--danger);
+}
+.energy__cell-na {
+  color: var(--muted);
+  text-align: center;
+}
+.energy__note {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+.energy__facts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.6rem 1.5rem;
+  margin: 0 0 1rem;
+}
+.energy__fact dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.energy__fact dd {
+  margin: 0.1rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.energy__credit {
+  margin: 0;
+  font-size: 0.8rem;
+}

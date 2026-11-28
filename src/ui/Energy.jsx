@@ -8,7 +8,13 @@ import { useEnergyData } from './energy/useEnergyData.js';
 import DirectDebitPanel from './energy/DirectDebitPanel.jsx';
 import FuelCards from './energy/FuelCards.jsx';
 import CostChart from './energy/CostChart.jsx';
+import SolarView from './energy/SolarView.jsx';
 import { periodLabel } from './energy/format.js';
+
+const VIEWS = [
+  { value: 'usage', label: 'Usage' },
+  { value: 'solar', label: 'Solar' },
+];
 
 const PERIODS = [
   { value: 'month', label: 'Month' },
@@ -18,12 +24,15 @@ const PERIODS = [
 /**
  * Energy tab (design `specs/2026-11-28-energy-tab-design.md`): electricity and
  * gas usage and cost from the Octopus API, and the Direct Debit check. Fetched
- * live and computed at read time — nothing is stored. `now` is for tests.
+ * live and computed at read time — nothing is stored. The Solar view (design
+ * `specs/2026-11-28-solar-sizing-design.md` §8) sits behind a Usage | Solar
+ * switch; it always opens on Usage. `now` is for tests.
  */
 export default function Energy({ onNavigate, now }) {
   const today = londonDay((now ?? new Date()).toISOString());
   const [period, setPeriod] = useState('month');
   const [anchor, setAnchor] = useState(today.slice(0, 7));
+  const [view, setView] = useState('usage');
   const data = useEnergyData({ period, anchor, now });
 
   const changePeriod = (next) => {
@@ -40,33 +49,38 @@ export default function Energy({ onNavigate, now }) {
         <h2>Energy</h2>
         {data.status !== 'unconfigured' && (
           <div className="screen__head-actions">
-            <PeriodSelector value={period} onChange={changePeriod} options={PERIODS} />
-            <div className="taxyear-nav" role="group" aria-label="Period">
-              <button
-                type="button"
-                className="btn btn--sm"
-                aria-label="Previous period"
-                onClick={() => setAnchor((a) => shiftPeriod(period, a, -1))}
-              >
-                ‹
-              </button>
-              <span className="taxyear-nav__label">{periodLabel(period, anchor)}</span>
-              <button
-                type="button"
-                className="btn btn--sm"
-                aria-label="Next period"
-                disabled={nextDisabled}
-                onClick={() => setAnchor((a) => shiftPeriod(period, a, 1))}
-              >
-                ›
-              </button>
-            </div>
-            <span className="muted energy__updated">
-              {data.updatedAt && `Updated ${format(data.updatedAt, 'HH:mm')}`}
-              <button type="button" className="btn btn--sm" aria-label="Refresh" onClick={data.refresh}>
-                ↻
-              </button>
-            </span>
+            <PeriodSelector value={view} onChange={setView} options={VIEWS} label="View" />
+            {view === 'usage' && (
+              <>
+                <PeriodSelector value={period} onChange={changePeriod} options={PERIODS} />
+                <div className="taxyear-nav" role="group" aria-label="Period">
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    aria-label="Previous period"
+                    onClick={() => setAnchor((a) => shiftPeriod(period, a, -1))}
+                  >
+                    ‹
+                  </button>
+                  <span className="taxyear-nav__label">{periodLabel(period, anchor)}</span>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    aria-label="Next period"
+                    disabled={nextDisabled}
+                    onClick={() => setAnchor((a) => shiftPeriod(period, a, 1))}
+                  >
+                    ›
+                  </button>
+                </div>
+                <span className="muted energy__updated">
+                  {data.updatedAt && `Updated ${format(data.updatedAt, 'HH:mm')}`}
+                  <button type="button" className="btn btn--sm" aria-label="Refresh" onClick={data.refresh}>
+                    ↻
+                  </button>
+                </span>
+              </>
+            )}
           </div>
         )}
       </header>
@@ -79,7 +93,9 @@ export default function Energy({ onNavigate, now }) {
         </EmptyState>
       )}
 
-      {data.status === 'error' && (
+      {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} />}
+
+      {view === 'usage' && data.status === 'error' && (
         <div className="panel">
           <p className="form__error" role="alert">
             {data.error?.code === 'settings' ? data.error.message : octopusErrorMessage(data.error)}
@@ -90,12 +106,14 @@ export default function Energy({ onNavigate, now }) {
         </div>
       )}
 
-      <p className="muted energy__status" role="status" aria-live="polite">
-        {data.status === 'loading' && !data.view ? 'Loading from Octopus…' : ''}
-      </p>
+      {view === 'usage' && (
+        <p className="muted energy__status" role="status" aria-live="polite">
+          {data.status === 'loading' && !data.view ? 'Loading from Octopus…' : ''}
+        </p>
+      )}
 
-      {data.dd && data.status !== 'error' && <DirectDebitPanel dd={data.dd} onNavigate={onNavigate} />}
-      {data.view && data.status !== 'error' && (
+      {view === 'usage' && data.dd && data.status !== 'error' && <DirectDebitPanel dd={data.dd} onNavigate={onNavigate} />}
+      {view === 'usage' && data.view && data.status !== 'error' && (
         <div className={data.status === 'loading' ? 'energy--stale' : undefined}>
           <FuelCards view={data.view} period={data.view.period} comparisonFrom={data.view.comparisonFrom} />
           <CostChart chart={data.view.chart} period={data.view.period} />
