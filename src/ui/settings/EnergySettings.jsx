@@ -44,16 +44,29 @@ export default function EnergySettings() {
   // a result for credentials that have since changed is dropped.
   const testRun = useRef(0);
 
-  // Sync each draft only when ITS stored value changes, so saving the account
-  // number never overwrites a key that is still being typed.
+  // Sync each draft only when ITS stored value changes, and only if the draft
+  // hasn't been edited since (it still equals what was last saved or last
+  // loaded) — so a save landing late never overwrites newer typing, in this
+  // field or the other one.
   const storedAccount = data?.config.accountNumber;
   const storedKey = data?.config.apiKey;
+  const synced = useRef({ account: '', key: '' }); // last value loaded or sent
+  const adopt = (field, setter, stored) =>
+    setter((draft) => {
+      if (draft !== synced.current[field]) return draft; // edited since: keep
+      synced.current[field] = stored ?? '';
+      return stored ?? '';
+    });
   useEffect(() => {
-    if (data) setAccount(storedAccount ?? '');
-  }, [storedAccount]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (data) adopt('account', setAccount, storedAccount);
+  }, [storedAccount, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (data) setApiKey(storedKey ?? '');
-  }, [storedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (data) adopt('key', setApiKey, storedKey);
+  }, [storedKey, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (field, value, saver) => {
+    synced.current[field] = value;
+    saver(value);
+  };
 
   const editCredential = (setter) => (e) => {
     setter(e.target.value);
@@ -112,7 +125,7 @@ export default function EnergySettings() {
             placeholder="A-1234ABCD"
             value={account}
             onChange={editCredential(setAccount)}
-            onBlur={() => settings.setOctopusAccountNumber(account)}
+            onBlur={() => save('account', account, settings.setOctopusAccountNumber)}
           />
         </div>
 
@@ -127,7 +140,7 @@ export default function EnergySettings() {
               placeholder="sk_live_…"
               value={apiKey}
               onChange={editCredential(setApiKey)}
-              onBlur={() => settings.setOctopusApiKey(apiKey)}
+              onBlur={() => save('key', apiKey, settings.setOctopusApiKey)}
             />
             <button type="button" className="btn btn--sm" onClick={() => setShowKey((s) => !s)}>
               {showKey ? 'Hide' : 'Show'}

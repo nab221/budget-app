@@ -70,6 +70,26 @@ describe('EnergySettings', () => {
     expect(screen.getByLabelText('API key').value).toBe('sk_half_typed');
   });
 
+  it('keeps a newer edit to the same field when its earlier save lands late', async () => {
+    const realSet = settings.setOctopusApiKey;
+    const spy = vi.spyOn(settings, 'setOctopusApiKey').mockImplementation(async (v) => {
+      await new Promise((r) => setTimeout(r, 100));
+      return realSet(v);
+    });
+    try {
+      render(<EnergySettings />);
+      const key = await screen.findByLabelText('API key');
+      fireEvent.change(key, { target: { value: 'sk_first' } });
+      fireEvent.blur(key);
+      fireEvent.change(key, { target: { value: 'sk_second_still_typing' } });
+      await vi.waitFor(async () => expect(await settings.getOctopusApiKey()).toBe('sk_first'));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByLabelText('API key').value).toBe('sk_second_still_typing');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('clears an old Test connection result when the key is edited', async () => {
     await settings.setOctopusAccountNumber('A-1234ABCD');
     await settings.setOctopusApiKey('sk_bad');
