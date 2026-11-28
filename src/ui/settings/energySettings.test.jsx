@@ -58,6 +58,58 @@ describe('EnergySettings', () => {
     expect(screen.getByRole('button', { name: 'Test connection' })).toBe(button);
   });
 
+  it('keeps a key being typed when the account number save lands', async () => {
+    render(<EnergySettings />);
+    const account = await screen.findByLabelText('Octopus account number');
+    const key = screen.getByLabelText('API key');
+    fireEvent.change(account, { target: { value: 'A-1234ABCD' } });
+    fireEvent.blur(account);
+    fireEvent.change(key, { target: { value: 'sk_half_typed' } });
+    await vi.waitFor(async () => expect(await settings.getOctopusAccountNumber()).toBe('A-1234ABCD'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByLabelText('API key').value).toBe('sk_half_typed');
+  });
+
+  it('clears an old Test connection result when the key is edited', async () => {
+    await settings.setOctopusAccountNumber('A-1234ABCD');
+    await settings.setOctopusApiKey('sk_bad');
+    stubOctopus({ accountStatus: 401 });
+    render(<EnergySettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
+    await screen.findByText(/Octopus rejected the API key/);
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk_new' } });
+    expect(screen.queryByText(/Octopus rejected the API key/)).toBeNull();
+  });
+
+  it('ignores a Test connection result for credentials edited while it ran', async () => {
+    await settings.setOctopusAccountNumber('A-1234ABCD');
+    await settings.setOctopusApiKey('sk_old');
+    stubOctopus();
+    const slow = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (...a) => { await new Promise((r) => setTimeout(r, 100)); return slow(...a); });
+    const fetchCount = () => globalThis.fetch.mock.calls.length;
+    render(<EnergySettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }));
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk_new' } });
+    await new Promise((r) => setTimeout(r, 900));
+    expect(fetchCount()).toBeGreaterThanOrEqual(3); // the old test did finish
+    expect(screen.queryByText(/Electricity:/)).toBeNull();
+  });
+
+  it('hides bill amounts in the Direct Debit list in privacy mode', async () => {
+    const categoryId = await categoriesRepo.add({ name: 'Utilities', kind: 'spending' });
+    await recurringBillsRepo.add({ label: 'Octopus DD', amountPence: 120, categoryId, frequency: 'monthly', nextDueDate: '2026-12-01' });
+    await settings.setPrivacyMode(true);
+    render(<EnergySettings />);
+    const option = await screen.findByRole('option', { name: /Octopus DD/ });
+    expect(option.textContent).not.toMatch(/£/);
+  });
+
+  it('tells you to pick kWh when gas looks about 11× too high', async () => {
+    render(<EnergySettings />);
+    expect(await screen.findByText(/about 11× too high/)).toBeTruthy();
+  });
+
   it('warns that the key is included in backups', async () => {
     render(<EnergySettings />);
     expect(await screen.findByText(/included in JSON backups/)).toBeTruthy();

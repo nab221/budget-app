@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveData } from '../../db/useLiveData.js';
 import { db } from '../../db/schema.js';
 import { gatherEnergyConfig } from '../../db/energyData.js';
@@ -20,8 +20,12 @@ function currentProduct(meterPoint) {
 }
 
 async function loadSection() {
-  const [config, bills] = await Promise.all([gatherEnergyConfig(), db.recurringBills.toArray()]);
-  return { config, bills: bills.filter((b) => b.active !== false) };
+  const [config, bills, privacy] = await Promise.all([
+    gatherEnergyConfig(),
+    db.recurringBills.toArray(),
+    settings.getPrivacyMode(),
+  ]);
+  return { config, bills: bills.filter((b) => b.active !== false), privacy };
 }
 
 /**
@@ -36,12 +40,26 @@ export default function EnergySettings() {
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [test, setTest] = useState(null); // { busy } | { ok, tariffs, balancePence } | { error }
+  // Each Test connection run gets an id; editing the credentials bumps it, so
+  // a result for credentials that have since changed is dropped.
+  const testRun = useRef(0);
 
+  // Sync each draft only when ITS stored value changes, so saving the account
+  // number never overwrites a key that is still being typed.
+  const storedAccount = data?.config.accountNumber;
+  const storedKey = data?.config.apiKey;
   useEffect(() => {
-    if (!data) return;
-    setAccount(data.config.accountNumber ?? '');
-    setApiKey(data.config.apiKey ?? '');
-  }, [data?.config.accountNumber, data?.config.apiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (data) setAccount(storedAccount ?? '');
+  }, [storedAccount]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (data) setApiKey(storedKey ?? '');
+  }, [storedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const editCredential = (setter) => (e) => {
+    setter(e.target.value);
+    testRun.current += 1;
+    setTest(null);
+  };
 
   // Only the first load shows "Loading…": re-reads after each save keep the
   // section mounted, so focus and an in-flight click aren't lost.
@@ -49,13 +67,15 @@ export default function EnergySettings() {
     return <section className="settings-group"><h3>Energy</h3><p className="muted">Loading…</p></section>;
   }
 
-  const { config, bills } = data;
+  const { config, bills, privacy } = data;
 
   const runTest = async () => {
+    const run = ++testRun.current;
+    const show = (result) => { if (run === testRun.current) setTest(result); };
     setTest({ busy: true });
     const latest = await gatherEnergyConfig();
     if (!latest.configured) {
-      setTest({ error: 'Enter the account number and API key first.' });
+      show({ error: 'Enter the account number and API key first.' });
       return;
     }
     const client = createOctopusClient({
@@ -72,9 +92,9 @@ export default function EnergySettings() {
       } catch {
         balancePence = null;
       }
-      setTest({ ok: true, tariffs, balancePence });
+      show({ ok: true, tariffs, balancePence });
     } catch (err) {
-      setTest({ error: octopusErrorMessage(err) });
+      show({ error: octopusErrorMessage(err) });
     }
   };
 
@@ -91,7 +111,7 @@ export default function EnergySettings() {
             className="input"
             placeholder="A-1234ABCD"
             value={account}
-            onChange={(e) => setAccount(e.target.value)}
+            onChange={editCredential(setAccount)}
             onBlur={() => settings.setOctopusAccountNumber(account)}
           />
         </div>
@@ -106,7 +126,7 @@ export default function EnergySettings() {
               autoComplete="off"
               placeholder="sk_live_…"
               value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
+              onChange={editCredential(setApiKey)}
               onBlur={() => settings.setOctopusApiKey(apiKey)}
             />
             <button type="button" className="btn btn--sm" onClick={() => setShowKey((s) => !s)}>
@@ -132,7 +152,8 @@ export default function EnergySettings() {
             <option value="">None</option>
             {bills.map((b) => (
               <option key={b.id} value={String(b.id)}>
-                {b.label} — {formatGBP(b.amountPence)}
+                {/* Native options can't be blurred, so privacy mode drops the amount. */}
+                {privacy ? b.label : `${b.label} — ${formatGBP(b.amountPence)}`}
               </option>
             ))}
           </select>
@@ -150,7 +171,9 @@ export default function EnergySettings() {
             <option value="m3">Cubic metres (most smart meters)</option>
             <option value="kWh">kWh (older SMETS1 meters)</option>
           </select>
-          <span className="field__hint">If gas use looks about 11× too low on the Energy tab, choose kWh.</span>
+          <span className="field__hint">
+            If gas use looks about 11× too high on the Energy tab, choose kWh; about 11× too low, choose cubic metres.
+          </span>
         </div>
       </div>
 

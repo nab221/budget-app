@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Money results are **integer pence**; unit rates/standing charges are passed verbatim as fractional pence (`value_inc_vat`).
-- Round per **day per fuel**: `energyPence = Math.round(Σ slot kWh × rate)`, `standingPence = Math.round(rate p/day)`; all higher totals are sums of integers.
+- Round **once per period**: day rows keep fractional pence; `summarise`, `bucket` and `gapFilledMonths` round energy and standing separately to integer pence. *(Revised after the final review; per-day rounding billed 53.35p/day as 53p.)*
 - Day boundaries are **Europe/London** local dates, independent of the machine TZ.
 - Gas: `kWh = m³ × 1.02264 × 39.5 ÷ 3.6` when `energyGasUnits === 'm3'` (default).
 - Rates: keep rows with `payment_method` `DIRECT_DEBIT` or `null`.
@@ -115,7 +115,7 @@ Rules (from the design): the agreement and standing charge for a day are looked 
 ```js
 // flat day: 48 × 0.5 kWh at 24.5p, standing 53.35p/day
 const day = costDays(fixture({ day: '2026-11-10', slots: 48, kWh: 0.5, rate: 24.5, standing: 53.35 }), '2026-11-10', '2026-11-11');
-expect(day).toEqual([{ day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53, totalPence: 641, hasReadings: true, approximate: false, unsupported: false }]);
+expect(day).toEqual([{ day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53.35, totalPence: 641.35, hasReadings: true, approximate: false, unsupported: false, unpriced: false }]);
 // rate change at 2026-09-30T23:00:00Z: a slot at 2026-09-30T23:00Z (London 1 Oct) uses the new rate
 // gap day inside an agreement: standingPence counted, hasReadings false, energyPence 0
 // clock change: 50 slots of 1 kWh from 2026-10-24T23:00:00Z → costDays(..., '2026-10-24', '2026-10-27')
@@ -149,7 +149,7 @@ The implementer writes a small `fixture(...)` builder in the test file.
   - `last12MonthsRange(today: 'yyyy-MM-dd') -> { from, to }` — `('2026-11-28')` → `{ from: '2025-11-01', to: '2026-11-01' }`
   - `gapFilledMonths(days: DayCost[]) -> { month, kWh, energyPence, standingPence, missing: boolean }[]` — gap days filled with that month's per-reading-day average kWh and energy; `missing` when the month has no reading days
   - `currentPrices(data: FuelData, nowIso: string) -> { unitRate: number|null, standingCharge: number|null }` — current agreement = the one covering `nowIso`. If the unit rates covering the 48 h before `nowIso` have one distinct value → that value; else the kWh-weighted average rate of the last 30 days' readings since the current agreement began.
-  - `suggestDirectDebit({ fuels: { months, prices }[], balancePence: number|null }) -> { projectedAnnualPence: number|null, suggestedMonthlyPence: number|null, monthsAvailable: number }` — `projected = Σ fuel (Σ months kWh × unitRate + 365 × standingCharge)`; `suggested = max(0, ceil((projected − balance) / 12 / 100) × 100)`; null unless every fuel has 12 non-missing months; `monthsAvailable` = the smallest count across fuels; null `balancePence` treated as 0.
+  - `suggestDirectDebit({ fuels: { months, prices }[], balancePence: number|null }) -> { projectedAnnualPence: number|null, suggestedMonthlyPence: number|null, monthsAvailable: number, withheld: 'history'|'price'|'balance'|null }` — `projected = Σ fuel (Σ months kWh × unitRate + 365 × standingCharge)`; `suggested = max(0, ceil((projected − balance) / 12 / 100) × 100)`; null unless every fuel has 12 non-missing months; `monthsAvailable` = the smallest count across fuels; a null (unavailable) `balancePence` withholds the suggestion (`withheld: 'balance'`) while a numeric 0 is valid. *(Revised after the final review.)*
   - `monthlyDirectDebitPence(bill | null) -> number|null` — `null` for missing or `active === false`; else `Math.round(annualisedBillPence(bill) / 12)`.
   - `normaliseBalance(raw: number) -> number` — **the one place the GraphQL sign is interpreted**; returns positive = in credit. Initial implementation: `return raw;` with a comment pointing at design §6 (owner confirms in verification, Task 8).
 

@@ -179,7 +179,8 @@ Automated: `src/engine/energy.test.js`, `src/api/octopus.test.js`,
       If it's the wrong way round, flip `normaliseBalance` in `src/engine/energy.js` and
       its test.
 - [ ] A recent complete month: electricity cost matches the Octopus app to the penny; gas
-      within ~1%. If gas is ~11× too low, switch gas units to kWh.
+      within ~1%. If gas is ~11× too high, the meter reports kWh: switch gas units to
+      kWh. If it is ~11× too low, the meter reports m³: switch to cubic metres.
 - [ ] Month/Year switching and ‹ › navigation; › stops at the current period.
 - [ ] The suggested Direct Debit and the "more/less than you pay now" line look sensible.
 - [ ] Safari and Chrome.
