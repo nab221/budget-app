@@ -6,6 +6,36 @@ historical reference only — none of their requirements carry over unless resta
 
 ---
 
+## ⚠ Amendment 2026-11-28 (m) — Solar & battery sizing
+
+The owner is considering solar panels and a home battery and wants to know **what size is
+worth buying**. The Energy tab gains a **Solar view** (a Usage | Solar switch). Full design
+and owner decisions: `specs/2026-11-28-solar-sizing-design.md`. In brief:
+
+- **What it shows.** The last 12 complete months of half-hourly electricity readings are
+  replayed against modelled solar for one roof face, for a range of panel sizes × batteries
+  of 0 / 5 / 10 / 15 kWh, on Flexible, Go, Intelligent Go and Flux. Each option shows its
+  payback and 25-year gain versus keeping the money in savings. The owner's own quotes are
+  extra rows alongside the typical-price ones.
+- **Owner decisions.** Savings are measured against the **best free tariff switch** (the
+  cheapest no-hardware option among Flexible / Go / Intelligent Go), not the current tariff.
+  Payback is the year from which the owner stays ahead for good. Today's prices are held
+  flat for the 25 years. Typical prices are replaceable by quotes.
+- **Data.** Open-Meteo's archive (hourly tilted irradiance and temperature) is a second
+  read-only external source. Like the Octopus API it is **not "cloud sync"** under §8: no
+  personal data leaves the Mac beyond the roof's coordinates in the request. Octopus public
+  product and rate endpoints supply the tariffs; product codes are discovered at runtime.
+- **Typical year.** The replay year's sunlight is scaled month by month to the roof's
+  10-year average (design §12), so one sunny or dull year doesn't skew payback; the view
+  says how this year compared, and falls back to this year's weather if the history
+  can't be fetched.
+- **Storage.** One settings key, `solarPlan` (roof, car-home days, savings rate, quotes in
+  pence). No schema change; nothing computed is stored.
+- **Non-goals lifted, Solar view only:** amendment (l)'s "no tariff comparison" and "no
+  export/solar/battery" no longer apply to the Solar view. The Usage view is unchanged.
+
+---
+
 ## ⚠ Amendment 2026-11-28 (l) — Energy tab: Octopus usage, cost and Direct Debit check
 
 The owner is an Octopus Energy customer with electricity and gas smart meters and wants to

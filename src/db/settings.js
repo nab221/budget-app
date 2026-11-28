@@ -41,7 +41,52 @@ export const SETTINGS_DEFAULTS = {
   octopusApiKey: null,
   energyDirectDebitBillId: null, // a recurringBills id
   energyGasUnits: 'm3', // 'm3' (SMETS2) | 'kWh' (SMETS1)
+  // Solar sizing plan (design 2026-11-28 §4); null until first saved.
+  solarPlan: null,
 };
+
+const SOLAR_FACINGS = ['S', 'SE', 'SW', 'E', 'W'];
+const SOLAR_DEFAULT_DAYS = [0, 2, 4, 5, 6];
+
+// Coerce to a finite number within [min, max] (optionally min exclusive),
+// otherwise the fallback. Blank/null never count as 0.
+function numIn(v, min, max, fallback, minExclusive = false) {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n > max) return fallback;
+  if (minExclusive ? n <= min : n < min) return fallback;
+  return n;
+}
+
+// Always returns a full plan (defaults filled) or null for a non-object; the
+// UI decides "needs a plan" from the null lat/long/maxKwp.
+export function normaliseSolarPlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;
+  const carHomeDays = Array.isArray(plan.carHomeDays)
+    ? [...new Set(plan.carHomeDays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+        .sort((a, b) => a - b)
+    : SOLAR_DEFAULT_DAYS;
+  const quotes = (Array.isArray(plan.quotes) ? plan.quotes : []).flatMap((q) => {
+    if (!q || typeof q !== 'object') return [];
+    const kwp = Number(q.kwp);
+    const batteryKwh = Number(q.batteryKwh);
+    const pricePence = Math.round(Number(q.pricePence));
+    if (!Number.isFinite(kwp) || !Number.isFinite(batteryKwh) || kwp < 0 || batteryKwh < 0) return [];
+    if (kwp === 0 && batteryKwh === 0) return [];
+    if (!Number.isInteger(pricePence) || pricePence <= 0) return [];
+    return [{ kwp, batteryKwh, pricePence, label: String(q.label ?? '').trim().slice(0, 60) }];
+  });
+  return {
+    latitude: numIn(plan.latitude, -90, 90, null),
+    longitude: numIn(plan.longitude, -180, 180, null),
+    facing: SOLAR_FACINGS.includes(plan.facing) ? plan.facing : 'S',
+    pitchDeg: numIn(plan.pitchDeg, 0, 90, 35),
+    maxKwp: numIn(plan.maxKwp, 0, 50, null, true),
+    carHomeDays,
+    savingsRatePct: numIn(plan.savingsRatePct, 0, 20, 4),
+    quotes,
+  };
+}
 
 const trimOrNull = (s) => {
   const t = String(s ?? '').trim();
@@ -139,6 +184,10 @@ export const settings = {
   setEnergyDirectDebitBillId: (id) => setSetting('energyDirectDebitBillId', id ?? null),
   getEnergyGasUnits: () => getSetting('energyGasUnits'),
   setEnergyGasUnits: (units) => setSetting('energyGasUnits', units === 'kWh' ? 'kWh' : 'm3'),
+
+  // Solar sizing plan (design 2026-11-28 §4).
+  getSolarPlan: () => getSetting('solarPlan'),
+  setSolarPlan: (plan) => setSetting('solarPlan', normaliseSolarPlan(plan)),
 
   // Expenses tab view. Anything outside EXPENSES_VIEWS is stored as 'cards'
   // so a stale or hand-edited value can never blank the tab.

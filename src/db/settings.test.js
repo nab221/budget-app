@@ -1,6 +1,6 @@
 import { resetDb } from './test-utils.js';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { getSetting, setSetting, settings, SETTINGS_DEFAULTS, EXPENSES_VIEWS } from './settings.js';
+import { getSetting, setSetting, settings, SETTINGS_DEFAULTS, EXPENSES_VIEWS, normaliseSolarPlan } from './settings.js';
 
 beforeEach(resetDb);
 
@@ -101,5 +101,63 @@ describe('energy settings (design 2026-11-28)', () => {
     expect(await settings.getEnergyDirectDebitBillId()).toBe(7);
     await settings.setEnergyDirectDebitBillId(null);
     expect(await settings.getEnergyDirectDebitBillId()).toBeNull();
+  });
+});
+
+describe('solarPlan', () => {
+  const valid = {
+    latitude: 51.5, longitude: -0.12, facing: 'SW', pitchDeg: 30, maxKwp: 6.5,
+    carHomeDays: [1, 3], savingsRatePct: 3.5,
+    quotes: [{ kwp: 4, batteryKwh: 5, pricePence: 650000, label: 'Acme' }],
+  };
+
+  it('defaults to null', async () => {
+    expect(SETTINGS_DEFAULTS.solarPlan).toBeNull();
+    expect(await settings.getSolarPlan()).toBeNull();
+  });
+
+  it('round-trips a valid plan', async () => {
+    await settings.setSolarPlan(valid);
+    expect(await settings.getSolarPlan()).toEqual(valid);
+  });
+
+  it('normalises non-objects to null and fills defaults', () => {
+    expect(normaliseSolarPlan(null)).toBeNull();
+    expect(normaliseSolarPlan('x')).toBeNull();
+    expect(normaliseSolarPlan({})).toEqual({
+      latitude: null, longitude: null, facing: 'S', pitchDeg: 35, maxKwp: null,
+      carHomeDays: [0, 2, 4, 5, 6], savingsRatePct: 4, quotes: [],
+    });
+  });
+
+  it('nulls out-of-range latitude, coerces strings', () => {
+    expect(normaliseSolarPlan({ latitude: 200 }).latitude).toBeNull();
+    expect(normaliseSolarPlan({ latitude: '51.5', maxKwp: '0' }).latitude).toBe(51.5);
+    expect(normaliseSolarPlan({ maxKwp: 0 }).maxKwp).toBeNull();
+    expect(normaliseSolarPlan({ maxKwp: 51 }).maxKwp).toBeNull();
+  });
+
+  it('falls back to S for an unknown facing', () => {
+    expect(normaliseSolarPlan({ facing: 'N' }).facing).toBe('S');
+  });
+
+  it('dedupes and sorts car home days; empty is valid', () => {
+    expect(normaliseSolarPlan({ carHomeDays: [4, 1, 4, 9, 2.5, 0] }).carHomeDays).toEqual([0, 1, 4]);
+    expect(normaliseSolarPlan({ carHomeDays: [] }).carHomeDays).toEqual([]);
+    expect(normaliseSolarPlan({ carHomeDays: 'x' }).carHomeDays).toEqual([0, 2, 4, 5, 6]);
+  });
+
+  it('drops invalid quotes and rounds price', () => {
+    const p = normaliseSolarPlan({ quotes: [
+      { kwp: 4, batteryKwh: 0, pricePence: 0, label: 'free' },
+      { kwp: 0, batteryKwh: 0, pricePence: 100, label: 'nothing' },
+      { kwp: -1, batteryKwh: 2, pricePence: 100, label: 'neg' },
+      { kwp: 4, batteryKwh: 0, pricePence: 650000.4, label: `  ${'a'.repeat(70)}  ` },
+      { kwp: 0, batteryKwh: 5, pricePence: '300000', label: '' },
+    ] });
+    expect(p.quotes).toEqual([
+      { kwp: 4, batteryKwh: 0, pricePence: 650000, label: 'a'.repeat(60) },
+      { kwp: 0, batteryKwh: 5, pricePence: 300000, label: '' },
+    ]);
   });
 });

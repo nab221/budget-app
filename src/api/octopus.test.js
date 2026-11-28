@@ -87,6 +87,13 @@ describe('getAccount', () => {
     await expect(client(router([[BASE, () => json({}, 404)]])).getAccount()).rejects.toMatchObject({ code: 'not-found' });
   });
 
+  it('keeps the HTTP status on errors from a response, without changing code or message', async () => {
+    const statusOf = async (status) => client(router([[BASE, () => json({}, status)]])).getAccount().catch((e) => e);
+    expect(await statusOf(401)).toMatchObject({ code: 'auth', status: 401, message: 'Octopus rejected the API key — check it in Settings' });
+    expect(await statusOf(404)).toMatchObject({ code: 'not-found', status: 404, message: 'Account number not found' });
+    expect(await statusOf(503)).toMatchObject({ code: 'http', status: 503, message: 'Octopus returned an error (HTTP 503)' });
+  });
+
   it('maps a network failure to a network error', async () => {
     const fetch = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
     const err = await client(fetch).getAccount().catch((e) => e);
@@ -228,5 +235,47 @@ describe('octopusErrorMessage', () => {
     expect(octopusErrorMessage(new OctopusError('not-found'))).toBe('Account number not found');
     expect(octopusErrorMessage(new OctopusError('network'))).toBe("Couldn't reach Octopus");
     expect(octopusErrorMessage(new OctopusError('http'))).toBe('Octopus returned an error');
+  });
+});
+
+describe('public product and tariff calls', () => {
+  it('getProducts follows next across pages', async () => {
+    const p2 = `${BASE}/products/?page=2`;
+    const fetch = router([
+      [p2, () => page([{ code: 'B' }])],
+      [`${BASE}/products/?`, () => page([{ code: 'A' }], p2)],
+    ]);
+    const products = await client(fetch).getProducts();
+    expect(products.map((p) => p.code)).toEqual(['A', 'B']);
+    const first = new URL(fetch.mock.calls[0][0]);
+    expect(first.searchParams.get('brand')).toBe('OCTOPUS_ENERGY');
+    expect(first.searchParams.get('is_business')).toBe('false');
+    expect(first.searchParams.get('page_size')).toBe('200');
+  });
+
+  it('getProductDetail fetches one product', async () => {
+    const fetch = router([[`${BASE}/products/AGILE-1/`, () => json({ code: 'AGILE-1' })]]);
+    expect(await client(fetch).getProductDetail('AGILE-1')).toEqual({ code: 'AGILE-1' });
+  });
+
+  it('getTariffRates filters non-DD payment methods and clamps windows', async () => {
+    const fetch = router([
+      [
+        `${BASE}/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-C/standard-unit-rates/`,
+        () =>
+          page([
+            { value_inc_vat: 25, valid_from: '2025-12-01T00:00:00Z', valid_to: '2026-06-01T00:00:00Z', payment_method: 'DIRECT_DEBIT' },
+            { value_inc_vat: 99, valid_from: '2025-12-01T00:00:00Z', valid_to: null, payment_method: 'NON_DIRECT_DEBIT' },
+            { value_inc_vat: 30, valid_from: '2026-06-01T00:00:00Z', valid_to: null, payment_method: null },
+          ]),
+      ],
+    ]);
+    const rates = await client(fetch).getTariffRates(
+      'E-1R-VAR-22-11-01-C', 'standard-unit-rates', '2026-01-01T00:00:00Z', '2026-09-01T00:00:00Z'
+    );
+    expect(rates).toEqual([
+      { from: '2026-01-01T00:00:00Z', to: '2026-06-01T00:00:00Z', value: 25 },
+      { from: '2026-06-01T00:00:00Z', to: '2026-09-01T00:00:00Z', value: 30 },
+    ]);
   });
 });
