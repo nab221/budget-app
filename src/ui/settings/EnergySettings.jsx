@@ -65,14 +65,18 @@ export default function EnergySettings() {
   useEffect(() => {
     if (data) adopt('key', setApiKey, storedKey);
   }, [storedKey, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = async (field, value, saver) => {
+  // Saves of one field run one after another, so the last value sent is
+  // always the one stored.
+  const queue = useRef({ account: Promise.resolve(), key: Promise.resolve() });
+  const save = (field, value, saver) => {
     synced.current[field] = value;
     pending.current[field] += 1;
-    try {
-      await saver(value);
-    } finally {
-      pending.current[field] -= 1;
-    }
+    const run = queue.current[field]
+      .catch(() => {})
+      .then(() => saver(value))
+      .finally(() => { pending.current[field] -= 1; });
+    queue.current[field] = run;
+    run.catch(() => {}); // a failed save just leaves the stored value as it was
   };
 
   const editCredential = (setter) => (e) => {

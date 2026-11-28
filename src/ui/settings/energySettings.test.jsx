@@ -115,6 +115,28 @@ describe('EnergySettings', () => {
     }
   });
 
+  it('saves one field in order even if the first save would finish last', async () => {
+    const realSet = settings.setOctopusApiKey;
+    const delays = [250, 20]; // unqueued, the second save would land first
+    const spy = vi.spyOn(settings, 'setOctopusApiKey').mockImplementation(async (v) => {
+      await new Promise((r) => setTimeout(r, delays.shift() ?? 0));
+      return realSet(v);
+    });
+    try {
+      render(<EnergySettings />);
+      const key = await screen.findByLabelText('API key');
+      fireEvent.change(key, { target: { value: 'sk_first' } });
+      fireEvent.blur(key);
+      fireEvent.change(key, { target: { value: 'sk_second' } });
+      fireEvent.blur(key);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await settings.getOctopusApiKey()).toBe('sk_second');
+      expect(screen.getByLabelText('API key').value).toBe('sk_second');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('clears an old Test connection result when the key is edited', async () => {
     await settings.setOctopusAccountNumber('A-1234ABCD');
     await settings.setOctopusApiKey('sk_bad');
