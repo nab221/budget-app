@@ -150,3 +150,202 @@ export function solarPerKwp(hourly, slots) {
   });
   return out;
 }
+
+/** Evening-reserve window for Flux: London 19:00–02:00 (slots 38–47 and 0–3). */
+const isEveningSlot = (slotOfDay) => slotOfDay >= 38 || slotOfDay <= 3;
+
+/**
+ * Grid kWh for the car in each slot of one week (aligned with `week`), after
+ * solar has covered `solarCovered` of it — design §6.5.
+ * gridCharge tariffs: the remaining `pool` spread evenly over the week's cheap
+ * slots, ≤ `chargerSlot` each; overflow carries to later cheap slots, then to
+ * the week's other slots in order. Otherwise: the car stays where it happened,
+ * minus the solar-covered kWh taken from the latest car slots first.
+ */
+function weekCarFromGrid(week, tariff, pool, solarCovered, chargerSlot) {
+  const out = new Float64Array(week.length);
+  if (!tariff.gridCharge) {
+    let covered = solarCovered;
+    for (let k = week.length - 1; k >= 0; k--) {
+      const take = Math.min(week[k].car, covered);
+      covered -= take;
+      out[k] = week[k].car - take;
+    }
+    return out;
+  }
+  if (pool <= 0) return out;
+  const cheap = [];
+  const other = [];
+  week.forEach((s, k) => (tariff.cheap[s.slotOfDay] ? cheap : other).push(k));
+  const share = cheap.length ? pool / cheap.length : 0;
+  let carry = cheap.length ? 0 : pool;
+  for (const k of cheap) {
+    const want = share + carry;
+    out[k] = Math.min(want, chargerSlot);
+    carry = want - out[k];
+  }
+  for (const k of other) {
+    if (carry <= 0) break;
+    out[k] = Math.min(carry, chargerSlot);
+    carry -= out[k];
+  }
+  // Only reachable if the car used more than the charger could deliver all week.
+  if (carry > 0) out[week.length - 1] += carry;
+  return out;
+}
+
+/**
+ * Simulate one scenario over `slots` (SplitSlot[]) — design §6.3–§6.5.
+ * `solar` is kWh per kWp aligned with `slots`; `carHomeDays` are weekdays
+ * (Mon = 0) when solar may charge the car. The battery starts empty and never
+ * feeds the car. Money is accumulated in fractional pence and rounded once
+ * (and once per month row).
+ */
+export function simulate({ slots, solar, kwp, batteryKwh, tariff, carHomeDays }) {
+  const eff = SOLAR_CONSTANTS.roundTrip;
+  const batteryPower = SOLAR_CONSTANTS.batteryPowerKW * 0.5;
+  const exportSlot = SOLAR_CONSTANTS.exportLimitKW * 0.5;
+  const chargerSlot = SOLAR_CONSTANTS.chargerKW * 0.5;
+  const cap = batteryKwh;
+  const homeDays = new Set(carHomeDays);
+
+  // Pre-pass: per-month day count, average daily solar surplus and evening load.
+  const pre = new Map(); // month → { days: Set, surplus, evening }
+  slots.forEach((s, i) => {
+    if (!pre.has(s.month)) pre.set(s.month, { days: new Set(), surplus: 0, evening: 0 });
+    const m = pre.get(s.month);
+    m.days.add(s.day);
+    m.surplus += Math.max(0, solar[i] * kwp - s.house);
+    if (isEveningSlot(s.slotOfDay)) m.evening += s.house;
+  });
+  const target = new Map();
+  const eveningReserve = new Map();
+  for (const [month, m] of pre) {
+    target.set(month, Math.max(0, cap - m.surplus / m.days.size));
+    eveningReserve.set(month, m.evening / m.days.size);
+  }
+
+  const t = {
+    importKWh: 0, exportKWh: 0, clippedKWh: 0, solarKWh: 0,
+    solarToHouseKWh: 0, solarToBatteryKWh: 0, solarToCarKWh: 0,
+    importP: 0, exportP: 0, houseKWh: 0, carKWh: 0,
+  };
+  const months = new Map(); // month → row accumulator, in slot order
+  for (const month of pre.keys()) {
+    months.set(month, { month, importKWh: 0, exportKWh: 0, solarKWh: 0, selfUseKWh: 0, importP: 0, exportP: 0 });
+  }
+  const addImport = (s, kWh) => {
+    if (kWh <= 0) return;
+    const p = kWh * tariff.importPrices[s.slotOfDay];
+    const m = months.get(s.month);
+    t.importKWh += kWh;
+    t.importP += p;
+    m.importKWh += kWh;
+    m.importP += p;
+  };
+  const addExport = (s, kWh) => {
+    if (kWh <= 0) return;
+    const p = kWh * tariff.exportPrices[s.slotOfDay];
+    const m = months.get(s.month);
+    t.exportKWh += kWh;
+    t.exportP += p;
+    m.exportKWh += kWh;
+    m.exportP += p;
+  };
+
+  let soc = 0;
+  for (let start = 0; start < slots.length; ) {
+    let end = start;
+    while (end < slots.length && slots[end].weekKey === slots[start].weekKey) end++;
+
+    let pool = 0;
+    for (let i = start; i < end; i++) pool += slots[i].car;
+    let weekSolarToCar = 0;
+
+    for (let i = start; i < end; i++) {
+      const s = slots[i];
+      const m = months.get(s.month);
+      let S = solar[i] * kwp;
+      let H = s.house;
+      t.solarKWh += S;
+      m.solarKWh += S;
+      t.houseKWh += s.house;
+      t.carKWh += s.car;
+
+      // 1. solar → house
+      const use = Math.min(S, H);
+      S -= use;
+      H -= use;
+      // 2. solar → battery (90% applied on the way in)
+      const charge = Math.min(S, batteryPower, (cap - soc) / eff);
+      soc += charge * eff;
+      S -= charge;
+      // 3. solar → car, on home days, from the week's pool
+      let toCar = 0;
+      if (homeDays.has(s.weekday)) {
+        toCar = Math.min(S, chargerSlot, pool);
+        pool -= toCar;
+        S -= toCar;
+      }
+      // 4. export, capped; the rest is clipped
+      let exp = Math.min(S, exportSlot);
+      t.clippedKWh += S - exp;
+
+      t.solarToHouseKWh += use;
+      t.solarToBatteryKWh += charge;
+      t.solarToCarKWh += toCar;
+      m.selfUseKWh += use + charge + toCar;
+      weekSolarToCar += toCar;
+
+      if (tariff.gridCharge && tariff.cheap[s.slotOfDay]) {
+        const g = Math.min(batteryPower, Math.max(0, target.get(s.month) - soc) / eff);
+        soc += g * eff;
+        addImport(s, g + H); // no discharge in the cheap window
+      } else {
+        const d = Math.min(H, soc, batteryPower);
+        soc -= d;
+        addImport(s, H - d);
+        if (tariff.peakExport && tariff.peak[s.slotOfDay]) {
+          const e = Math.min(Math.max(0, soc - eveningReserve.get(s.month)), batteryPower, exportSlot - exp);
+          soc -= e;
+          exp += e;
+        }
+      }
+      addExport(s, exp);
+    }
+
+    // Car from the grid, after the week's solar pass.
+    const week = slots.slice(start, end);
+    const grid = weekCarFromGrid(week, tariff, pool, weekSolarToCar, chargerSlot);
+    week.forEach((s, k) => addImport(s, grid[k]));
+
+    start = end;
+  }
+
+  const allDays = new Set(slots.map((s) => s.day)).size;
+  const standingP = tariff.standingPence * allDays;
+  const load = t.houseKWh + t.carKWh;
+  return {
+    costPence: Math.round(t.importP - t.exportP + standingP),
+    importKWh: t.importKWh,
+    exportKWh: t.exportKWh,
+    clippedKWh: t.clippedKWh,
+    solarKWh: t.solarKWh,
+    solarToHouseKWh: t.solarToHouseKWh,
+    solarToBatteryKWh: t.solarToBatteryKWh,
+    solarToCarKWh: t.solarToCarKWh,
+    importPence: Math.round(t.importP),
+    exportPence: Math.round(t.exportP),
+    standingPence: Math.round(standingP),
+    yieldKWhPerKwp: kwp > 0 ? t.solarKWh / kwp : null,
+    selfSufficiency: load > 0 ? 1 - t.importKWh / load : 0,
+    months: [...months.values()].map((m) => ({
+      month: m.month,
+      importKWh: m.importKWh,
+      exportKWh: m.exportKWh,
+      solarKWh: m.solarKWh,
+      selfUseKWh: m.selfUseKWh,
+      costPence: Math.round(m.importP - m.exportP + tariff.standingPence * pre.get(m.month).days.size),
+    })),
+  };
+}

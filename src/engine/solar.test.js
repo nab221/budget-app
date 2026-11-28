@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { SOLAR_CONSTANTS, FACING_AZIMUTH, londonSlotOfDay, prepareLoad, splitCar, solarPerKwp } from './solar.js';
+import { SOLAR_CONSTANTS, FACING_AZIMUTH, londonSlotOfDay, prepareLoad, splitCar, solarPerKwp, simulate } from './solar.js';
+import { buildTariff } from './solar-tariffs.js';
 import { addDays, londonDay } from './energy.js';
 
 /** A reading for every half-hour of the London days [from, to), via prepareLoad's own grid. */
@@ -157,5 +158,242 @@ describe('solarPerKwp', () => {
     const out = solarPerKwp({ time: ['2026-06-01T13:00'], gti: [null] }, slots);
     expect(Array.from(out)).toEqual([0, 0]);
     expect(out.some(Number.isNaN)).toBe(false);
+  });
+});
+
+describe('simulate', () => {
+  const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  const flat = (v) => Array(48).fill(v);
+  // Flexible: flat 25p import, 15p export, 50p/day standing.
+  const FLEXIBLE = buildTariff({ id: 'flexible', label: 'Flexible', importPrices: flat(25), exportPrices: flat(15), standingPence: 50 });
+  // Go: 9.4p 00:30–05:30 (slots 1–10), 30p otherwise.
+  const GO = buildTariff({
+    id: 'go',
+    label: 'Go',
+    importPrices: Array.from({ length: 48 }, (_, i) => (i >= 1 && i <= 10 ? 9.4 : 30)),
+    exportPrices: flat(15),
+    standingPence: 50,
+  });
+  // Flux: import 17p 02:00–05:00 (slots 4–9), 39p 16:00–19:00 (slots 32–37), 28p otherwise;
+  // export 6p / 30p / 15p in the same windows.
+  const fluxBand = (cheap, peak, std) => Array.from({ length: 48 }, (_, i) => (i >= 4 && i <= 9 ? cheap : i >= 32 && i <= 37 ? peak : std));
+  const FLUX = buildTariff({ id: 'flux', label: 'Flux', importPrices: fluxBand(17, 39, 28), exportPrices: fluxBand(6, 30, 15), standingPence: 50 });
+
+  /** SplitSlots for the London days [from, to) with house/car set per slot. */
+  function days(from, to, { house = () => 0, car = () => 0 } = {}) {
+    return prepareLoad([], from, to).slots.map((s) => {
+      const h = house(s);
+      const c = car(s);
+      return { ...s, kWh: h + c, house: h, car: c };
+    });
+  }
+  /** Solar kWh/kWp per slot from a (slot) => number function. */
+  const solarFor = (slots, f = () => 0) => Float64Array.from(slots, f);
+  const run = (slots, opts) => simulate({ solar: solarFor(slots), kwp: 0, batteryKwh: 0, tariff: FLEXIBLE, carHomeDays: ALL_DAYS, slots, ...opts });
+  /** Every generated kWh goes to house, battery, car, export or clipping (solar-only export). */
+  function expectSolarConserved(r) {
+    expect(r.solarToHouseKWh + r.solarToBatteryKWh + r.solarToCarKWh + r.exportKWh + r.clippedKWh).toBeCloseTo(r.solarKWh, 9);
+  }
+
+  it('no hardware, flat: imports the whole house load', () => {
+    // 48 × 0.5 = 24 kWh × 25p = 600p, + 50p standing = 650p.
+    const slots = days('2026-03-03', '2026-03-04', { house: () => 0.5 });
+    const r = run(slots);
+    expect(r.importKWh).toBeCloseTo(24, 9);
+    expect(r.importPence).toBe(600);
+    expect(r.exportPence).toBe(0);
+    expect(r.standingPence).toBe(50);
+    expect(r.costPence).toBe(650);
+    expect(r.yieldKWhPerKwp).toBeNull();
+    expect(r.selfSufficiency).toBe(0);
+    expect(r.months).toEqual([{ month: '2026-03', importKWh: expect.closeTo(24, 9), exportKWh: 0, solarKWh: 0, selfUseKWh: 0, costPence: 650 }]);
+  });
+
+  it('export cap: clips solar above 1.84 kWh per slot', () => {
+    // kwp 10 × 0.3 = 3 kWh, house 0: export min(3, 1.84) = 1.84, clipped 1.16.
+    // export 1.84 × 15 = 27.6p -> 28; cost 50 − 27.6 = 22.4 -> 22.
+    const slots = days('2026-06-02', '2026-06-03');
+    const r = run(slots, { kwp: 10, solar: solarFor(slots, (s) => (s.slotOfDay === 24 ? 0.3 : 0)) });
+    expect(r.solarKWh).toBeCloseTo(3, 9);
+    expect(r.exportKWh).toBeCloseTo(1.84, 9);
+    expect(r.clippedKWh).toBeCloseTo(1.16, 9);
+    expect(r.exportPence).toBe(28);
+    expect(r.costPence).toBe(22);
+    expect(r.yieldKWhPerKwp).toBeCloseTo(0.3, 9);
+    expectSolarConserved(r);
+  });
+
+  it('battery stores solar for a later load', () => {
+    // Slot 24: solar 2, house 0 -> charge 2 (≤ 2.5 power, ≤ 5/0.9 room), soc 1.8.
+    // Slot 36: house 1 -> discharge 1 -> imports 0. Cost = standing 50.
+    const slots = days('2026-06-02', '2026-06-03', { house: (s) => (s.slotOfDay === 36 ? 1 : 0) });
+    const r = run(slots, { kwp: 1, batteryKwh: 5, solar: solarFor(slots, (s) => (s.slotOfDay === 24 ? 2 : 0)) });
+    expect(r.importKWh).toBeCloseTo(0, 9);
+    expect(r.solarToBatteryKWh).toBeCloseTo(2, 9);
+    expect(r.exportKWh).toBe(0);
+    expect(r.costPence).toBe(50);
+    expect(r.selfSufficiency).toBeCloseTo(1, 9);
+    expect(r.months[0].selfUseKWh).toBeCloseTo(2, 9);
+    expectSolarConserved(r);
+  });
+
+  it('flexible never grid-charges the battery', () => {
+    // No solar: a 10 kWh battery stays empty, so cost = 650 either way (as the flat case).
+    const slots = days('2026-03-03', '2026-03-04', { house: () => 0.5 });
+    const withBattery = run(slots, { batteryKwh: 10 });
+    const without = run(slots, { batteryKwh: 0 });
+    expect(withBattery.costPence).toBe(650);
+    expect(withBattery.costPence).toBe(without.costPence);
+    expect(withBattery.importKWh).toBeCloseTo(24, 9);
+  });
+
+  it('go grid-charges to the target in the cheap window and serves peak load from the battery', () => {
+    // kwp 0 -> surplus 0 -> target 10. Cheap slots 1–10: g = 2.5, 2.5, 2.5, 2.5 (soc 9),
+    // then 1/0.9 = 1.111 (soc 10), then 0 -> 11.111 kWh = 10/0.9.
+    // Slot 2 (cheap) house 0.5 is imported (no discharge in the cheap window).
+    // Slot 36 (30p) house 1 is served from the battery.
+    // import 11.111 + 0.5 = 11.611 kWh, all at 9.4p = 109.144p -> 109; cost 159.144 -> 159.
+    const slots = days('2026-03-03', '2026-03-04', { house: (s) => (s.slotOfDay === 2 ? 0.5 : s.slotOfDay === 36 ? 1 : 0) });
+    const r = run(slots, { batteryKwh: 10, tariff: GO });
+    expect(r.importKWh).toBeCloseTo(10 / 0.9 + 0.5, 9);
+    expect(r.importPence).toBe(109);
+    expect(r.costPence).toBe(159);
+  });
+
+  it('go grid-charges only up to capacity minus the month\'s average daily surplus', () => {
+    // kwp 1, solar 2 at slot 24 (house 0): surplus 2 -> target 8. Cheap slots: g = 2.5 × 3 (soc 6.75),
+    // then 1.25/0.9 = 1.3889 (soc 8) -> 8/0.9 = 8.889 kWh. Solar at noon: charge min(2, 2.5, 2/0.9) = 2 -> soc 9.8.
+    const slots = days('2026-06-02', '2026-06-03');
+    const r = run(slots, { kwp: 1, batteryKwh: 10, tariff: GO, solar: solarFor(slots, (s) => (s.slotOfDay === 24 ? 2 : 0)) });
+    expect(r.importKWh).toBeCloseTo(8 / 0.9, 9);
+    expect(r.solarToBatteryKWh).toBeCloseTo(2, 9);
+    expect(r.exportKWh).toBe(0);
+    expectSolarConserved(r);
+  });
+
+  it('car on go: the week\'s car energy is imported in cheap slots at 9.4p', () => {
+    // Mon 2 – Sun 8 Mar 2026, house 0, car 3.5 + 3.5 on Wed at 20:00/20:30 (30p slots).
+    // 70 cheap slots, 0.1 kWh each; 7 × 9.4 = 65.8p -> 66; standing 7 × 50 = 350; cost 415.8 -> 416.
+    const slots = days('2026-03-02', '2026-03-09', { car: (s) => (s.day === '2026-03-04' && (s.slotOfDay === 40 || s.slotOfDay === 41) ? 3.5 : 0) });
+    const r = run(slots, { tariff: GO });
+    expect(r.importKWh).toBeCloseTo(7, 9);
+    expect(r.importPence).toBe(66);
+    expect(r.standingPence).toBe(350);
+    expect(r.costPence).toBe(416);
+  });
+
+  it('car on go: overflow beyond 3.5 kWh per cheap slot moves to later cheap slots, then standard slots', () => {
+    // One day, car 4 kWh in 10 daytime slots = 40 kWh. 10 cheap slots, share 4 -> 3.5 each (35 kWh),
+    // overflow 5 kWh -> standard slots 3.5 + 1.5. 35 × 9.4 + 5 × 30 = 329 + 150 = 479; cost 529.
+    const slots = days('2026-03-03', '2026-03-04', { car: (s) => (s.slotOfDay >= 20 && s.slotOfDay < 30 ? 4 : 0) });
+    const r = run(slots, { tariff: GO });
+    expect(r.importKWh).toBeCloseTo(40, 9);
+    expect(r.importPence).toBe(479);
+    expect(r.costPence).toBe(529);
+  });
+
+  describe('solar to car only on home days', () => {
+    // Sat 7 Mar 2026 (weekday 5). Battery 4.5: solar 2.5 at slots 20, 21 fills it (2 × 2.5 × 0.9 = 4.5).
+    // Slot 24: solar 2, battery full. Car 3 kWh at slot 2 (house 0 everywhere), Flexible.
+    const slots = days('2026-03-07', '2026-03-08', { car: (s) => (s.slotOfDay === 2 ? 3 : 0) });
+    const solar = solarFor(slots, (s) => (s.slotOfDay === 20 || s.slotOfDay === 21 ? 2.5 : s.slotOfDay === 24 ? 2 : 0));
+    const opts = { slots, solar, kwp: 1, batteryKwh: 4.5, tariff: FLEXIBLE };
+
+    it('charges the car from surplus on a home day', () => {
+      // solarToCar 2; grid car 3 − 2 = 1 × 25 = 25p; cost 75.
+      const r = simulate({ ...opts, carHomeDays: [5] });
+      expect(r.solarToBatteryKWh).toBeCloseTo(5, 9);
+      expect(r.solarToCarKWh).toBeCloseTo(2, 9);
+      expect(r.exportKWh).toBe(0);
+      expect(r.importKWh).toBeCloseTo(1, 9);
+      expect(r.costPence).toBe(75);
+      expectSolarConserved(r);
+    });
+
+    it('exports the surplus when the day is not a home day', () => {
+      // export 1.84, clipped 0.16; import 3 × 25 = 75; export 1.84 × 15 = 27.6; cost 97.4 -> 97.
+      const r = simulate({ ...opts, carHomeDays: [0, 1, 2, 3, 4] });
+      expect(r.solarToCarKWh).toBe(0);
+      expect(r.exportKWh).toBeCloseTo(1.84, 9);
+      expect(r.clippedKWh).toBeCloseTo(0.16, 9);
+      expect(r.importKWh).toBeCloseTo(3, 9);
+      expect(r.costPence).toBe(97);
+      expectSolarConserved(r);
+    });
+  });
+
+  it('battery never feeds the car', () => {
+    // Slot 20: solar 2 -> soc 1.8. Slot 36: house 0.5 + car 3. Discharge = 0.5 (house only), soc 1.3 left,
+    // which serves slot 40's house 1 (soc 0.3). Car 3 all from the grid: import 3 × 25 = 75; cost 125.
+    const slots = days('2026-03-03', '2026-03-04', {
+      house: (s) => (s.slotOfDay === 36 ? 0.5 : s.slotOfDay === 40 ? 1 : 0),
+      car: (s) => (s.slotOfDay === 36 ? 3 : 0),
+    });
+    const r = run(slots, { kwp: 1, batteryKwh: 5, solar: solarFor(slots, (s) => (s.slotOfDay === 20 ? 2 : 0)) });
+    expect(r.importKWh).toBeCloseTo(3, 9);
+    expect(r.costPence).toBe(125);
+    expectSolarConserved(r);
+  });
+
+  it('flexible takes the solar-covered car energy off the week\'s latest car slots', () => {
+    // Week Mon 30 Mar – Sun 5 Apr 2026: car 2 on 30 Mar and 2 on 5 Apr (slot 2), solar 2 at noon 1 Apr.
+    // Solar covers the 5 Apr slot, so the 30 Mar car stays imported: March import 2 (50p) + 2 days
+    // standing (100) = 150; April import 0, 5 days standing = 250.
+    const slots = days('2026-03-30', '2026-04-06', { car: (s) => ((s.day === '2026-03-30' || s.day === '2026-04-05') && s.slotOfDay === 2 ? 2 : 0) });
+    const r = run(slots, { kwp: 1, solar: solarFor(slots, (s) => (s.day === '2026-04-01' && s.slotOfDay === 24 ? 2 : 0)) });
+    expect(r.solarToCarKWh).toBeCloseTo(2, 9);
+    expect(r.months.map((m) => m.month)).toEqual(['2026-03', '2026-04']);
+    expect(r.months[0]).toMatchObject({ importKWh: 2, costPence: 150 });
+    expect(r.months[1]).toMatchObject({ importKWh: 0, costPence: 250, selfUseKWh: 2, solarKWh: 2 });
+    expect(r.costPence).toBe(400);
+    expectSolarConserved(r);
+  });
+
+  it('flux exports the battery down to the evening reserve during 16:00–19:00', () => {
+    // Evening reserve: house 0.25 at slots 38–47 (2.5) + 0.125 at slots 0–3 (0.5) = 3.
+    // kwp 0 -> target 10: cheap slots 4–9 charge 2.5 × 4 + 1.111 = 11.111 -> soc 10 (full by 16:00).
+    // Peak slots 32–35 export 1.84, 1.84, 1.84, 1.48 (to soc 3); then house 2.5 from the battery.
+    // import: 0.5 × 28 = 14 + 11.111 × 17 = 188.889 -> 202.889 -> 203; export 7 × 30 = 210; cost 42.889 -> 43.
+    const slots = days('2026-03-03', '2026-03-04', { house: (s) => (s.slotOfDay >= 38 ? 0.25 : s.slotOfDay <= 3 ? 0.125 : 0) });
+    const r = run(slots, { batteryKwh: 10, tariff: FLUX });
+    expect(r.exportKWh).toBeCloseTo(7, 9);
+    expect(r.importKWh).toBeCloseTo(0.5 + 10 / 0.9, 9);
+    expect(r.importPence).toBe(203);
+    expect(r.exportPence).toBe(210);
+    expect(r.costPence).toBe(43);
+  });
+
+  it('flux peak export stays within the 1.84 kWh export cap', () => {
+    // Battery 15, house 0 -> reserve 0. Cheap slots 4–9: 6 × 2.5 = 15 kWh in -> soc 13.5.
+    // Peak slots 32–37: 1.84 each = 11.04 (uncapped would be 13.5).
+    const slots = days('2026-03-03', '2026-03-04');
+    const r = run(slots, { batteryKwh: 15, tariff: FLUX });
+    expect(r.importKWh).toBeCloseTo(15, 9);
+    expect(r.exportKWh).toBeCloseTo(11.04, 9);
+  });
+
+  it('runs a clock-change week and counts 7 standing-charge days', () => {
+    // Mon 19 – Sun 25 Oct 2026: 7 × 48 + 2 = 338 slots × 0.1 = 33.8 kWh × 25 = 845p; standing 350; cost 1195.
+    const slots = days('2026-10-19', '2026-10-26', { house: () => 0.1 });
+    expect(slots).toHaveLength(338);
+    const r = run(slots);
+    expect(r.standingPence).toBe(350);
+    expect(r.importKWh).toBeCloseTo(33.8, 9);
+    expect(r.costPence).toBe(1195);
+    const go = run(slots, { tariff: GO, batteryKwh: 5, kwp: 2, solar: solarFor(slots, (s) => (s.slotOfDay >= 20 && s.slotOfDay < 30 ? 0.3 : 0)) });
+    expect(go.standingPence).toBe(350);
+    expect(Number.isFinite(go.costPence)).toBe(true);
+    expectSolarConserved(go);
+  });
+
+  it('reports self-sufficiency against house plus car load', () => {
+    // house 0.5 × 48 = 24, car 0; solar 1 at slot 24 covers 0.5 house, 0.5 exported.
+    // import 23.5 -> self-sufficiency 1 − 23.5/24.
+    const slots = days('2026-06-02', '2026-06-03', { house: () => 0.5 });
+    const r = run(slots, { kwp: 1, solar: solarFor(slots, (s) => (s.slotOfDay === 24 ? 1 : 0)) });
+    expect(r.selfSufficiency).toBeCloseTo(1 - 23.5 / 24, 9);
+    expect(r.solarToHouseKWh).toBeCloseTo(0.5, 9);
+    expect(r.exportKWh).toBeCloseTo(0.5, 9);
+    expectSolarConserved(r);
   });
 });
