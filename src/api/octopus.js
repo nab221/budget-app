@@ -45,7 +45,9 @@ const earlier = (a, b) => {
 export function createOctopusClient({ accountNumber, apiKey, fetch }) {
   const basic = `Basic ${btoa(`${apiKey}:`)}`;
 
-  async function request(url, init, signal) {
+  // Only the account lookup's 404 means "no such account"; a 404 from a
+  // readings or tariff URL is reported as an Octopus error (with Retry).
+  async function request(url, init, signal, { notFound = 'http' } = {}) {
     let res;
     try {
       res = await fetch(url, { ...init, signal });
@@ -54,12 +56,12 @@ export function createOctopusClient({ accountNumber, apiKey, fetch }) {
       throw new OctopusError('network');
     }
     if (res.status === 401 || res.status === 403) throw new OctopusError('auth');
-    if (res.status === 404) throw new OctopusError('not-found');
+    if (res.status === 404) throw new OctopusError(notFound, notFound === 'http' ? 'HTTP 404' : undefined);
     if (!res.ok) throw new OctopusError('http', `HTTP ${res.status}`);
     return res.json();
   }
 
-  const getJson = (url, signal) => request(url, { headers: { Authorization: basic } }, signal);
+  const getJson = (url, signal, opts) => request(url, { headers: { Authorization: basic } }, signal, opts);
 
   async function getAllPages(url, signal) {
     const out = [];
@@ -82,7 +84,7 @@ export function createOctopusClient({ accountNumber, apiKey, fetch }) {
     (list ?? []).map((a) => ({ tariffCode: a.tariff_code, from: a.valid_from, to: a.valid_to ?? null }));
 
   async function getAccount(signal) {
-    const body = await getJson(`${BASE}/accounts/${encodeURIComponent(accountNumber)}/`, signal);
+    const body = await getJson(`${BASE}/accounts/${encodeURIComponent(accountNumber)}/`, signal, { notFound: 'not-found' });
     const props = body.properties ?? [];
     const property =
       props.find((p) => !p.moved_out_at) ??

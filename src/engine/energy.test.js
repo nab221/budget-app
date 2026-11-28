@@ -105,8 +105,8 @@ describe('comparisonRange', () => {
     expect(comparisonRange('year', '2026', '2026-11-28')).toEqual({ from: '2025-01-01', to: '2025-11-28' });
   });
 
-  it('clamps 29 Feb to 28 Feb in the earlier year', () => {
-    expect(comparisonRange('month', '2028-02', '2028-02-29')).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+  it('keeps the same elapsed days across a leap day (exclusive 29 Feb end → 1 Mar)', () => {
+    expect(comparisonRange('month', '2028-02', '2028-02-29')).toEqual({ from: '2027-02-01', to: '2027-03-01' });
   });
 });
 
@@ -160,11 +160,11 @@ describe('rateAt', () => {
 });
 
 describe('costDays', () => {
-  it('costs a flat day: energy and standing charge rounded per day', () => {
+  it('costs a flat day: energy and standing charge, unrounded', () => {
     // London 10 Nov is GMT, so the day starts at 00:00Z.
     const data = flat({ readings: slots('2026-11-10T00:00:00Z', 48, 0.5) });
     expect(costDays(data, '2026-11-10', '2026-11-11')).toEqual([
-      { day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53.35, totalPence: 641.35, hasReadings: true, approximate: false, unsupported: false },
+      { day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53.35, totalPence: 641.35, hasReadings: true, approximate: false, unsupported: false, unpriced: false },
     ]);
   });
 
@@ -216,7 +216,18 @@ describe('costDays', () => {
   it('counts kWh but no cost for a slot with no unit rate', () => {
     const data = flat({ readings: slots('2026-11-10T00:00:00Z', 1, 2) });
     data.unitRates = [];
-    expect(costDays(data, '2026-11-10', '2026-11-11')[0]).toMatchObject({ kWh: 2, energyPence: 0 });
+    expect(costDays(data, '2026-11-10', '2026-11-11')[0]).toMatchObject({ kWh: 2, energyPence: 0, unpriced: true });
+  });
+
+  it('marks a day unpriced when its agreement has no standing charge', () => {
+    const data = flat();
+    data.standingCharges = [];
+    expect(costDays(data, '2026-11-10', '2026-11-11')[0].unpriced).toBe(true);
+  });
+
+  it('is priced on an ordinary day', () => {
+    const data = flat({ readings: slots('2026-11-10T00:00:00Z', 48, 0.5) });
+    expect(costDays(data, '2026-11-10', '2026-11-11')[0].unpriced).toBe(false);
   });
 });
 
@@ -232,7 +243,7 @@ describe('summarise / bucket', () => {
     );
     expect(summarise(month)).toMatchObject({ daysWithReadings: 27, dayCount: 30, kWh: 27, approximate: false });
     expect(summarise(day)).toEqual({
-      kWh: 24, energyPence: 588, standingPence: 53, totalPence: 641, daysWithReadings: 1, dayCount: 1, approximate: false,
+      kWh: 24, energyPence: 588, standingPence: 53, totalPence: 641, daysWithReadings: 1, dayCount: 1, approximate: false, unpriced: false,
     });
   });
 
@@ -411,6 +422,13 @@ describe('rounding (once per period, not per day)', () => {
     expect(summarise(days).standingPence).toBe(1654);
   });
 
+  it('gives a monthly bucket the same total as the period summary', () => {
+    // October: energy 18252.5p and standing 1653.85p, rounded separately → 19907p.
+    const days = costDays(flat({ readings: slots('2026-09-30T23:00:00Z', 1490, 0.5) }), '2026-10-01', '2026-11-01');
+    expect(summarise(days).totalPence).toBe(19907);
+    expect(bucket(days, 'month')[0].totalPence).toBe(19907);
+  });
+
   it('rounds chart buckets once per bucket', () => {
     const days = costDays(flat({ standing: 53.35 }), '2026-10-01', '2026-11-01');
     expect(bucket(days, 'month')).toEqual([{ key: '2026-10', totalPence: 1654, kWh: 0 }]);
@@ -421,6 +439,17 @@ describe('lastCompleteDay', () => {
   it('is the latest day with a full set of half-hours, skipping a partial day', () => {
     const data = flat({ readings: [...slots('2026-11-24T00:00:00Z', 48 * 2, 1), ...slots('2026-11-26T00:00:00Z', 10, 1)] });
     expect(lastCompleteDay(data, '2026-11-01', '2026-11-28')).toBe('2026-11-25');
+  });
+
+  it('does not count 46 half-hours as complete on an ordinary day', () => {
+    const data = flat({ readings: [...slots('2026-11-24T00:00:00Z', 48, 1), ...slots('2026-11-25T00:00:00Z', 46, 1)] });
+    expect(lastCompleteDay(data, '2026-11-01', '2026-11-28')).toBe('2026-11-24');
+  });
+
+  it('needs all 50 half-hours on the autumn clock-change day', () => {
+    // London 24 Oct 2026 runs 23 Oct 23:00Z → 24 Oct 23:00Z; 25 Oct is 50 slots.
+    const data = flat({ readings: [...slots('2026-10-23T23:00:00Z', 48, 1), ...slots('2026-10-24T23:00:00Z', 49, 1)] });
+    expect(lastCompleteDay(data, '2026-10-01', '2026-10-27')).toBe('2026-10-24');
   });
 
   it('counts the 46-slot spring clock-change day as complete', () => {

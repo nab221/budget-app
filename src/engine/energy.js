@@ -113,7 +113,10 @@ export function shiftPeriod(period, anchor, delta) {
 export function comparisonRange(period, anchor, today) {
   const { from, to } = periodRange(period, anchor);
   const end = today >= from && today < to ? today : to;
-  return { from: yearEarlier(from), to: yearEarlier(end) };
+  // `end` is exclusive: stopping before 29 Feb means "all of February", so a
+  // year earlier that is before 1 Mar — the same number of elapsed days.
+  const earlierEnd = end.slice(5) === '02-29' ? `${Number(end.slice(0, 4)) - 1}-03-01` : yearEarlier(end);
+  return { from: yearEarlier(from), to: earlierEnd };
 }
 
 /** Percentage change, or null when there is nothing to compare with. */
@@ -198,7 +201,9 @@ export function costDays(data, from, to) {
     const agreement = agreementAt(data.agreements, noon);
     const tariff = agreement ? parseTariffCode(agreement.tariffCode) : null;
     const unsupported = tariff?.registers === 2;
-    const standingPence = agreement ? rateAt(data.standingCharges, noon) ?? 0 : 0;
+    const standingRate = agreement ? rateAt(data.standingCharges, noon) : null;
+    const standingPence = standingRate ?? 0;
+    let unpriced = Boolean(agreement) && !unsupported && standingRate == null;
 
     const readings = unsupported ? [] : byDay.get(day) ?? [];
     let kWh = 0;
@@ -207,6 +212,7 @@ export function costDays(data, from, to) {
       kWh += r.kWh;
       const rate = unitRate(Date.parse(r.start));
       if (rate != null) energy += r.kWh * rate;
+      else unpriced = true;
     }
     const energyPence = energy;
 
@@ -219,39 +225,56 @@ export function costDays(data, from, to) {
       hasReadings: readings.length > 0,
       approximate: tariff ? isIntelligentGo(tariff.product) : false,
       unsupported,
+      // A reading or standing charge with no published price: costed at zero,
+      // so the total is understated — the UI says so.
+      unpriced,
     });
   }
   return out;
 }
 
+/** Half-hours in a London day: 48, or 46 / 50 on the clock-change days. */
+export function slotsInLondonDay(day) {
+  let n = 0;
+  const start = Date.parse(`${addDays(day, -1)}T22:00:00Z`);
+  const end = Date.parse(`${addDays(day, 1)}T02:00:00Z`);
+  for (let t = start; t < end; t += 1800000) {
+    if (londonDay(new Date(t).toISOString()) === day) n += 1;
+  }
+  return n;
+}
+
 /**
- * The latest London day in [from, to) with a complete set of half-hours (46+,
- * so the 23-hour spring clock-change day counts), or null. Smart-meter data
+ * The latest London day in [from, to) with every one of its half-hours (48, or
+ * 46 / 50 on the clock-change days), or null. Smart-meter data
  * arrives a day or two late and the newest day is often partial, so a period
  * in progress is cut here — on both sides of the year-on-year comparison.
  */
 export function lastCompleteDay(data, from, to) {
-  const counts = new Map();
+  const slots = new Map(); // day → distinct half-hour starts
   for (const r of data.readings) {
     const day = londonDay(r.start);
-    if (day >= from && day < to) counts.set(day, (counts.get(day) ?? 0) + 1);
+    if (day < from || day >= to) continue;
+    if (!slots.has(day)) slots.set(day, new Set());
+    slots.get(day).add(Date.parse(r.start));
   }
   let last = null;
-  for (const [day, n] of counts) {
-    if (n >= 46 && (last == null || day > last)) last = day;
+  for (const [day, set] of slots) {
+    if ((last == null || day > last) && set.size >= slotsInLondonDay(day)) last = day;
   }
   return last;
 }
 
 /** Totals (integer pence, rounded once) and coverage for a run of DayCost rows. */
 export function summarise(days) {
-  const s = { kWh: 0, energyPence: 0, standingPence: 0, totalPence: 0, daysWithReadings: 0, dayCount: days.length, approximate: false };
+  const s = { kWh: 0, energyPence: 0, standingPence: 0, totalPence: 0, daysWithReadings: 0, dayCount: days.length, approximate: false, unpriced: false };
   for (const d of days) {
     s.kWh += d.kWh;
     s.energyPence += d.energyPence;
     s.standingPence += d.standingPence;
     if (d.hasReadings) s.daysWithReadings += 1;
     if (d.approximate) s.approximate = true;
+    if (d.unpriced) s.unpriced = true;
   }
   s.energyPence = Math.round(s.energyPence);
   s.standingPence = Math.round(s.standingPence);
@@ -264,12 +287,19 @@ export function bucket(days, by) {
   const map = new Map();
   for (const d of days) {
     const key = by === 'month' ? d.day.slice(0, 7) : d.day;
-    const b = map.get(key) ?? { key, totalPence: 0, kWh: 0 };
-    b.totalPence += d.totalPence;
+    const b = map.get(key) ?? { key, energy: 0, standing: 0, kWh: 0 };
+    b.energy += d.energyPence;
+    b.standing += d.standingPence;
     b.kWh += d.kWh;
     map.set(key, b);
   }
-  return [...map.values()].map((b) => ({ ...b, totalPence: Math.round(b.totalPence) }));
+  // Round energy and standing separately, exactly as `summarise` does, so a
+  // month's bar always equals that month's total.
+  return [...map.values()].map((b) => ({
+    key: b.key,
+    totalPence: Math.round(b.energy) + Math.round(b.standing),
+    kWh: b.kWh,
+  }));
 }
 
 // ── Last 12 months and the suggested Direct Debit ──────────────────────────

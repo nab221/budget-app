@@ -178,6 +178,11 @@ describe('getFuelData', () => {
     expect(data.agreements).toBe(elecPoint.agreements);
   });
 
+  it('reports a 404 from readings as an Octopus error, not an unknown account', async () => {
+    const fetch = router([[`${BASE}/electricity-meter-points/`, () => json({}, 404)], [`${BASE}/products/`, () => page([])]]);
+    await expect(get(fetch)).rejects.toMatchObject({ code: 'http' });
+  });
+
   it('makes no rate requests for an Economy 7 agreement', async () => {
     const e7 = { ...elecPoint, agreements: [{ tariffCode: 'E-2R-VAR-22-11-01-C', from: '2026-03-01T00:00:00Z', to: null }] };
     const fetch = routes();
