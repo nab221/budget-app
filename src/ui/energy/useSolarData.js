@@ -6,7 +6,9 @@ import { dispatchMutation } from '../../db/events.js';
 import { createOctopusClient, OctopusError } from '../../api/octopus.js';
 import { createOpenMeteoClient } from '../../api/openMeteo.js';
 import { addDays, last12MonthsRange, londonDay, parseTariffCode } from '../../engine/energy.js';
-import { FACING_AZIMUTH, prepareLoad, solarPerKwp, splitCar } from '../../engine/solar.js';
+import {
+  FACING_AZIMUTH, TYPICAL_YEAR_YEARS, prepareLoad, scaleSolar, solarPerKwp, splitCar, typicalYearFactors,
+} from '../../engine/solar.js';
 import { buildTariff, iogPriceProfile, pickSolarProducts, priceProfile, tariffCode } from '../../engine/solar-tariffs.js';
 import { runSolarModel } from '../../engine/solar-finance.js';
 import { cached, clearEnergyCache, readingsKey, toInstants } from './energyCache.js';
@@ -132,6 +134,21 @@ function codedError(message, code, cause) {
 }
 
 /**
+ * The replay year's solar per kWp moved to a typical year (design §12), with
+ * what the view says about it. Without history, this year's solar unchanged.
+ */
+function typicalSolar(actual, slots, hourly, history) {
+  let actualYield = 0;
+  for (let i = 0; i < actual.length; i++) actualYield += actual[i];
+  if (!history) return { solar: actual, weather: { typical: false, sunnierPct: null, actualYieldKWhPerKwp: actualYield } };
+  const { factors, sunnierPct } = typicalYearFactors({ history, current: hourly });
+  return {
+    solar: scaleSolar(actual, slots, factors),
+    weather: { typical: true, sunnierPct, actualYieldKWhPerKwp: actualYield },
+  };
+}
+
+/**
  * Everything the Solar view shows (solar design §3, §5): the last 12 complete
  * months of electricity readings (shared with the Usage view's cache), the
  * roof's modelled sunlight, today's prices on the four tariffs, and the model
@@ -188,9 +205,19 @@ export function useSolarData({ now } = {}) {
       const current = agreement ? parseOrNull(agreement.tariffCode) : null;
       const azimuth = FACING_AZIMUTH[facing];
       const startDate = addDays(last12.from, -1);
-      const [hourly, roles] = await Promise.all([
+      // Design §12: the replay year's sunlight is moved to a typical year using
+      // the 10 years before it. A failed history fetch falls back to this year.
+      const historyStart = `${Number(last12.from.slice(0, 4)) - TYPICAL_YEAR_YEARS}${last12.from.slice(4)}`;
+      const historyEnd = addDays(last12.from, -1);
+      const [hourly, history, roles] = await Promise.all([
         cached(['weather', latitude, longitude, pitchDeg, azimuth, startDate, last12.to].join('|'), () =>
           openMeteo.getHourly({ latitude, longitude, tilt: pitchDeg, azimuth, startDate, endDate: last12.to })),
+        cached(['weather-history', latitude, longitude, pitchDeg, azimuth, historyStart, historyEnd].join('|'), () =>
+          openMeteo.getHourly({ latitude, longitude, tilt: pitchDeg, azimuth, startDate: historyStart, endDate: historyEnd }))
+          .catch((err) => {
+            if (err?.name === 'AbortError') throw err;
+            return null;
+          }),
         current
           ? cached(`solar-tariffs|${current.region}|${today}`, () => loadRoleTariffs(octopus, current.region, today))
           : { picked: {}, tariffs: { flexible: null, go: null, iog: null, flux: null } },
@@ -203,7 +230,7 @@ export function useSolarData({ now } = {}) {
         range: last12,
         monthsWithReadings: load.monthsWithReadings,
         slots,
-        solar: solarPerKwp(hourly, slots),
+        ...typicalSolar(solarPerKwp(hourly, slots), slots, hourly, history),
         tariffs: roles.tariffs,
         currentTariffId: role ? role.id : null,
         currentTariff,
@@ -286,6 +313,7 @@ export function useSolarData({ now } = {}) {
     model: status === 'ready' ? model : null,
     monthsWithReadings: data?.monthsWithReadings ?? null,
     range: data?.range ?? null,
+    weather: data?.weather ?? null,
     updatedAt: current?.updatedAt ?? null,
     plan,
     savePlan,

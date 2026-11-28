@@ -151,6 +151,78 @@ export function solarPerKwp(hourly, slots) {
   return out;
 }
 
+/** Years of history the typical-year correction averages over (design §12). */
+export const TYPICAL_YEAR_YEARS = 10;
+
+const HOUR_MS = 2 * HALF_HOUR_MS;
+
+/** A month counts toward the correction only with at least 28 days of hourly data. */
+const FULL_MONTH_HOURS = 28 * 24;
+
+/**
+ * Open-Meteo hourly tilted irradiance → kWh/m² per calendar month ('01'–'12'),
+ * counting only months with at least 28 days of data (a request's edges carry a
+ * stray hour or day of the month before). Hour label T is the mean of [T−1h, T),
+ * so it counts in the month of T−1h (UTC). With `byYear`, keys are 'yyyy-MM'.
+ */
+export function monthlySunlight(hourly, { byYear = false } = {}) {
+  const months = new Map();
+  hourly.time.forEach((t, i) => {
+    const gti = hourly.gti[i];
+    const key = new Date(Date.parse(`${t}:00Z`) - HOUR_MS).toISOString().slice(0, 7);
+    const m = months.get(key) ?? { kwh: 0, hours: 0 };
+    m.kwh += gti == null || Number.isNaN(gti) ? 0 : gti / 1000;
+    m.hours += 1;
+    months.set(key, m);
+  });
+  const totals = new Map();
+  for (const [key, m] of months) {
+    if (m.hours < FULL_MONTH_HOURS) continue;
+    const k = byYear ? key : key.slice(5, 7);
+    totals.set(k, (totals.get(k) ?? 0) + m.kwh);
+  }
+  return totals;
+}
+
+/**
+ * Monthly factors that move the replay year's sunlight to a typical year:
+ * factor = (mean of that month over the history years present) ÷ (this year's
+ * month), or 1 when either is missing or this year's month is 0. `sunnierPct`
+ * compares this year with the typical year over the months both have.
+ * @returns {{ factors: Record<string, number>, sunnierPct: number|null }}
+ */
+export function typicalYearFactors({ history, current }) {
+  const sums = new Map();
+  for (const [key, kwh] of monthlySunlight(history, { byYear: true })) {
+    const mm = key.slice(5, 7);
+    const s = sums.get(mm) ?? { total: 0, years: 0 };
+    s.total += kwh;
+    s.years += 1;
+    sums.set(mm, s);
+  }
+  const factors = {};
+  let nowTotal = 0;
+  let typicalTotal = 0;
+  for (const [mm, kwh] of monthlySunlight(current)) {
+    const s = sums.get(mm);
+    const typical = s ? s.total / s.years : null;
+    if (typical != null && kwh > 0) {
+      factors[mm] = typical / kwh;
+      nowTotal += kwh;
+      typicalTotal += typical;
+    } else factors[mm] = 1;
+  }
+  const sunnierPct = typicalTotal > 0 ? Math.round((nowTotal / typicalTotal - 1) * 100) : null;
+  return { factors, sunnierPct };
+}
+
+/** `solar` (aligned with `slots`) with each slot scaled by its London month's factor. */
+export function scaleSolar(solar, slots, factors) {
+  const out = new Float64Array(solar.length);
+  for (let i = 0; i < solar.length; i++) out[i] = solar[i] * (factors[slots[i].month.slice(5, 7)] ?? 1);
+  return out;
+}
+
 /** Evening-reserve window for Flux: London 19:00–02:00 (slots 38–47 and 0–3). */
 const isEveningSlot = (slotOfDay) => slotOfDay >= 38 || slotOfDay <= 3;
 

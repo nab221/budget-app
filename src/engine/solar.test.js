@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SOLAR_CONSTANTS, FACING_AZIMUTH, londonSlotOfDay, prepareLoad, splitCar, solarPerKwp, simulate } from './solar.js';
+import { SOLAR_CONSTANTS, FACING_AZIMUTH, TYPICAL_YEAR_YEARS, londonSlotOfDay, prepareLoad, splitCar, solarPerKwp, simulate, monthlySunlight, typicalYearFactors, scaleSolar } from './solar.js';
 import { buildTariff } from './solar-tariffs.js';
 import { addDays, londonDay } from './energy.js';
 
@@ -451,5 +451,76 @@ describe('simulate', () => {
     expect(r.solarToHouseKWh).toBeCloseTo(0.5, 9);
     expect(r.exportKWh).toBeCloseTo(0.5, 9);
     expectSolarConserved(r);
+  });
+});
+
+describe('typical-year sunlight (design §12)', () => {
+  // Hourly rows for whole months: hour label T is the mean of [T−1h, T), so it
+  // belongs to the month of T−1h. `kwhFor(start)` gives that hour's W/m².
+  function months(fromMonth, toMonth, wFor) {
+    const time = [];
+    const gti = [];
+    for (let t = Date.parse(`${fromMonth}-01T01:00:00Z`); t <= Date.parse(`${toMonth}-01T00:00:00Z`); t += 3600000) {
+      time.push(new Date(t).toISOString().slice(0, 16));
+      gti.push(wFor(new Date(t - 3600000).toISOString()));
+    }
+    return { time, gti };
+  }
+  const join = (...hs) => ({ time: hs.flatMap((h) => h.time), gti: hs.flatMap((h) => h.gti) });
+  // One 1000 W/m² hour at noon on the 15th → 1 kWh/m² for that month, × w.
+  const noon15 = (w) => (start) => (start.slice(8, 13) === '15T12' ? 1000 * w : 0);
+
+  it('uses 10 years of history', () => {
+    expect(TYPICAL_YEAR_YEARS).toBe(10);
+  });
+
+  it('totals kWh/m² per calendar month, by the hour each value covers, full months only', () => {
+    const june = months('2025-06', '2025-07', (s) => (s === '2025-06-30T23:00:00.000Z' ? 500 : s.slice(8, 13) === '01T12' ? 600 : 0));
+    // A stray hour from May before June starts: not a full month, ignored.
+    const stray = { time: ['2025-06-01T00:00'], gti: [900] };
+    const totals = monthlySunlight(join(stray, june));
+    expect(totals.get('06')).toBeCloseTo(1.1, 9); // 0.6 + the 30 Jun 23:00 hour 0.5
+    expect(totals.has('05')).toBe(false);
+  });
+
+  it('treats a missing value as no sunlight', () => {
+    const june = months('2025-06', '2025-07', (s) => (s.slice(8, 13) === '15T12' ? null : 0));
+    expect(monthlySunlight(june).get('06')).toBe(0);
+  });
+
+  it('factor per month = 10-year mean ÷ this year, and how much sunnier this year was', () => {
+    const history = join(...Array.from({ length: 10 }, (_, i) => months(`${2016 + i}-06`, `${2016 + i}-07`, noon15(1))));
+    // This year: June 1.25 (sunnier); July 0.5 with no history → factor 1.
+    const current = months('2026-06', '2026-08', (s) => (s.startsWith('2026-06') ? noon15(1.25)(s) : noon15(0.5)(s)));
+    const { factors, sunnierPct } = typicalYearFactors({ history, current });
+    expect(factors['06']).toBeCloseTo(0.8, 9);
+    expect(factors['07']).toBe(1);
+    expect(sunnierPct).toBe(25); // only months in both count
+  });
+
+  it('averages each month over the years actually present, ignoring stray partial months', () => {
+    // June in only 2 years (0.8, 1.2 → mean 1.0); a stray June day in 2019 is ignored.
+    const strayDay = { time: Array.from({ length: 24 }, (_, h) => `2019-06-30T${String(h + 1).padStart(2, '0')}:00`.replace('T24', 'T23')), gti: Array(24).fill(1000) };
+    const history = join(months('2020-06', '2020-07', noon15(0.8)), months('2021-06', '2021-07', noon15(1.2)), strayDay);
+    const current = months('2026-06', '2026-07', noon15(0.8));
+    const { factors, sunnierPct } = typicalYearFactors({ history, current });
+    expect(factors['06']).toBeCloseTo(1.25, 9);
+    expect(sunnierPct).toBe(-20);
+  });
+
+  it('a month with no sunlight this year keeps factor 1', () => {
+    const history = months('2020-12', '2021-01', noon15(0.1));
+    const current = months('2026-12', '2027-01', () => 0);
+    expect(typicalYearFactors({ history, current }).factors['12']).toBe(1);
+  });
+
+  it('scales each slot by its London month factor, without touching the input', () => {
+    const slots = [{ month: '2026-06' }, { month: '2026-07' }, { month: '2026-08' }];
+    const solar = Float64Array.from([1, 2, 3]);
+    const out = scaleSolar(solar, slots, { '06': 0.8, '07': 1.1 });
+    expect(out[0]).toBeCloseTo(0.8, 9);
+    expect(out[1]).toBeCloseTo(2.2, 9);
+    expect(out[2]).toBe(3);
+    expect(Array.from(solar)).toEqual([1, 2, 3]);
   });
 });

@@ -384,3 +384,35 @@ Tariff  [ Flexible | Go | Intelligent Go ★ | Flux ]
   is marked.
 - Fixtures: record real responses from the public product/rate endpoints and one
   week of Open-Meteo data; craft readings fixtures.
+
+## 12. Addendum (2026-11-28, owner-approved): typical-year sunlight
+
+**Why.** The first build replayed one year of weather. That year (Nov 2025 – Oct
+2026) was unusually sunny: on a 35° south roof in the Midlands, Open-Meteo gives
+1,408 kWh/m² of tilted sunlight, against a 10-year average of ~1,207. One sunny year
+overstated typical-year generation, and so savings, by ~17%, and the payback and
+25-year figures are meant to describe a typical year.
+
+**What.**
+- Also fetch the roof's hourly tilted irradiance for the **10 years** before the
+  replay window (one Open-Meteo request, ~0.7 s, ~2 MB; cached for the session).
+- For each calendar month, the factor = (10-year mean of that month's sunlight) ÷
+  (that month's sunlight in the replay year); 1 when the replay month has none.
+- Each slot's solar is multiplied by its month's factor before the simulation. The
+  half-hour shape of the real year is kept, so battery/car behaviour stays realistic;
+  only the monthly total moves to typical.
+- The view's context line says it: "modelled yield N kWh per kW in a typical year
+  (this year was X% sunnier than the 10-year average)" — or "duller", or "about
+  average" within ±1%.
+- **Fallback:** if the 10-year request fails, use the replay year as before and say
+  "modelled yield N kWh per kW from this year's weather (couldn't fetch the 10-year
+  average)". It never blocks the view.
+
+**Approaches.** (a) chosen — scale the replay year by monthly factors; (b) replay all
+10 years against the one year of load — 10× the simulation work and the load wouldn't
+match the weather anyway; (c) only show the "X% sunnier" warning without correcting —
+leaves the headline numbers biased. No toggle (simpler); the line shows both facts.
+
+**Calls (builder's, not the owner's):** 10 years; months by calendar month of the
+hour's start (UTC); the residual Open-Meteo-vs-PVGIS difference (~5–10%) is not
+corrected — the yield shown lets the owner compare with an installer's estimate.

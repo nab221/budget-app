@@ -30,6 +30,9 @@ function install({ octopus = {}, meteo = {} } = {}) {
   return { fetch, oct, met };
 }
 
+/** Open-Meteo requests for the replay year (not the 10-year history). */
+const replayCalls = (met) => met.mock.calls.filter(([u]) => new URL(u).searchParams.get('start_date') !== '2015-11-01');
+
 const calls = (fn, ...parts) => fn.mock.calls.filter(([u]) => parts.every((p) => String(u).includes(p))).length;
 
 beforeEach(async () => {
@@ -84,8 +87,8 @@ describe('useSolarData', () => {
     expect(model.freeSwitch.todayCostPence).toBeGreaterThan(0);
     expect(model.yieldKWhPerKwp).toBeGreaterThan(0);
 
-    expect(met).toHaveBeenCalledTimes(1);
-    const q = new URL(met.mock.calls[0][0]).searchParams;
+    expect(replayCalls(met)).toHaveLength(1);
+    const q = new URL(replayCalls(met)[0][0]).searchParams;
     expect(q.get('start_date')).toBe('2025-10-31');
     expect(q.get('end_date')).toBe('2026-11-01');
     expect(q.get('tilt')).toBe('35');
@@ -124,6 +127,37 @@ describe('useSolarData', () => {
     expect(result.current.monthsWithReadings).toBe(5);
     expect(result.current.model).toBeNull();
     expect(met).not.toHaveBeenCalled();
+  });
+
+  it('moves the sunlight to a typical year using the 10 years before the replay window', async () => {
+    await configure();
+    const { met } = install({ meteo: { historyScale: 0.8 } });
+    const { result } = renderHook(() => useSolarData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    // Replay window Nov 2025 – Oct 2026 → history 1 Nov 2015 – 31 Oct 2025.
+    const history = met.mock.calls.map(([u]) => new URL(u).searchParams)
+      .find((q) => q.get('start_date') === '2015-11-01');
+    expect(history.get('end_date')).toBe('2025-10-31');
+    expect(history.get('tilt')).toBe('35');
+    // History is 0.8× this year every day → this year was 25% sunnier, and the
+    // modelled yield is ~0.8× this year's (February a touch more: the history's
+    // leap years give it 29 days).
+    const { weather, model } = result.current;
+    expect(weather.typical).toBe(true);
+    expect(weather.sunnierPct).toBe(25);
+    const ratio = model.yieldKWhPerKwp / weather.actualYieldKWhPerKwp;
+    expect(ratio).toBeGreaterThan(0.8);
+    expect(ratio).toBeLessThan(0.805);
+  });
+
+  it("falls back to this year's weather when the 10-year history can't be fetched", async () => {
+    await configure();
+    install({ meteo: { historyStatus: 500 } });
+    const { result } = renderHook(() => useSolarData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    expect(result.current.weather.typical).toBe(false);
+    expect(result.current.weather.sunnierPct).toBeNull();
+    expect(result.current.model.yieldKWhPerKwp).toBeCloseTo(result.current.weather.actualYieldKWhPerKwp, 6);
   });
 
   it('reports an Open-Meteo HTTP error', async () => {
@@ -191,7 +225,7 @@ describe('useSolarData', () => {
     const cell = (m) => m.grid.go[1][1];
     expect(cell(result.current.model).annualSavingPence).toBe(cell(before).annualSavingPence);
     expect(cell(result.current.model).npvPence).not.toBe(cell(before).npvPence);
-    expect(met).toHaveBeenCalledTimes(1);
+    expect(met).toHaveBeenCalledTimes(2); // replay year + 10-year history, once each
     expect(fetch.mock.calls.length).toBe(requests);
   });
 
@@ -201,9 +235,9 @@ describe('useSolarData', () => {
     const { result } = renderHook(() => useSolarData({ now: NOW }));
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
     await act(() => result.current.savePlan({ ...PLAN, facing: 'SE' }));
-    await waitFor(() => expect(met).toHaveBeenCalledTimes(2), READY);
+    await waitFor(() => expect(replayCalls(met)).toHaveLength(2), READY);
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
-    expect(new URL(met.mock.calls[1][0]).searchParams.get('azimuth')).toBe('-45');
+    expect(new URL(replayCalls(met)[1][0]).searchParams.get('azimuth')).toBe('-45');
   });
 
   it('settles when no `now` is passed (production) instead of re-running forever', async () => {
@@ -229,7 +263,7 @@ describe('useSolarData', () => {
     expect(first).toBeInstanceOf(Date);
     await act(() => new Promise((r) => setTimeout(r, 5)));
     act(() => result.current.refresh());
-    await waitFor(() => expect(met).toHaveBeenCalledTimes(2), READY);
+    await waitFor(() => expect(replayCalls(met)).toHaveLength(2), READY);
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
     expect(result.current.updatedAt.getTime()).toBeGreaterThan(first.getTime());
   });

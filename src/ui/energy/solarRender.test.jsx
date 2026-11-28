@@ -110,6 +110,7 @@ function hook(over = {}) {
     model: model(),
     monthsWithReadings: 12,
     range: { from: '2025-11-01', to: '2026-11-01' },
+    weather: { typical: true, sunnierPct: 17, actualYieldKWhPerKwp: 1090 },
     plan: PLAN,
     savePlan,
     refresh,
@@ -165,9 +166,20 @@ describe('Solar view', () => {
       'Best: 4 kW + 10 kWh on Intelligent Go — adds £700/yr, pays back in 11 yrs, +£1,900 vs savings over 25 yrs',
     );
     expect(text(screen.getByText(/^Based on/).textContent)).toBe(
-      'Based on Nov 2025 – Oct 2026 · car charging 2,900 kWh/yr (41%) · modelled yield 930 kWh per kW',
+      'Based on Nov 2025 – Oct 2026 · car charging 2,900 kWh/yr (41%) · modelled yield 930 kWh per kW in a typical year (this year was 17% sunnier than the 10-year average)',
     );
     expect(screen.getByText('Weather data: Open-Meteo')).toBeTruthy();
+  });
+
+  it.each([
+    [{ typical: true, sunnierPct: -6, actualYieldKWhPerKwp: 870 }, 'modelled yield 930 kWh per kW in a typical year (this year was 6% duller than the 10-year average)'],
+    [{ typical: true, sunnierPct: 1, actualYieldKWhPerKwp: 940 }, 'modelled yield 930 kWh per kW in a typical year (this year was about average)'],
+    [{ typical: true, sunnierPct: null, actualYieldKWhPerKwp: 930 }, 'modelled yield 930 kWh per kW in a typical year'],
+    [{ typical: false, sunnierPct: null, actualYieldKWhPerKwp: 930 }, "modelled yield 930 kWh per kW from this year's weather (couldn't fetch the 10-year average)"],
+  ])('describes the weather basis: %o', (weather, ending) => {
+    hook({ weather });
+    render(<SolarView now={NOW} />);
+    expect(text(screen.getByText(/^Based on/).textContent).endsWith(ending)).toBe(true);
   });
 
   it('says so when there is no free saving, and omits the best line when there is no best', () => {

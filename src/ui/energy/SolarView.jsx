@@ -55,7 +55,16 @@ function bestCell(model) {
   return rows === 'unavailable' ? null : rows[model.panelSizes.indexOf(b.kwp)]?.[model.batterySizes.indexOf(b.batteryKwh)] ?? null;
 }
 
-function Headline({ model, range }) {
+/** How the modelled yield relates to the weather (solar design §12). */
+function weatherBasis(weather) {
+  if (!weather?.typical) return " from this year's weather (couldn't fetch the 10-year average)";
+  const pct = weather.sunnierPct;
+  if (pct == null) return ' in a typical year';
+  if (Math.abs(pct) <= 1) return ' in a typical year (this year was about average)';
+  return ` in a typical year (this year was ${Math.abs(pct)}% ${pct > 0 ? 'sunnier' : 'duller'} than the 10-year average)`;
+}
+
+function Headline({ model, range, weather }) {
   const fs = model.freeSwitch;
   const best = model.best;
   const cell = bestCell(model);
@@ -98,7 +107,7 @@ function Headline({ model, range }) {
         <p className="muted">
           Based on {monthLabel(range.from.slice(0, 7))} – {monthLabel(addMonths(range.to, -1).slice(0, 7))} · car
           charging {Math.round(model.carKWhPerYear).toLocaleString('en-GB')} kWh/yr ({Math.round(model.carShare * 100)}%)
-          · modelled yield {Math.round(model.yieldKWhPerKwp).toLocaleString('en-GB')} kWh per kW
+          · modelled yield {Math.round(model.yieldKWhPerKwp).toLocaleString('en-GB')} kWh per kW{weatherBasis(weather)}
         </p>
       )}
     </section>
@@ -186,7 +195,7 @@ export default function SolarView({ now, onNavigate, headerSlot = null }) {
 
       {status === 'ready' && model && (
         <>
-          <Headline model={model} range={data.range} />
+          <Headline model={model} range={data.range} weather={data.weather} />
           {tariffId && (
             <section className="panel energy__solar" aria-label="Solar and battery options">
               <div className="energy__tariff-row">

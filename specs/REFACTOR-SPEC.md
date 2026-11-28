@@ -25,6 +25,10 @@ and owner decisions: `specs/2026-11-28-solar-sizing-design.md`. In brief:
   read-only external source. Like the Octopus API it is **not "cloud sync"** under §8: no
   personal data leaves the Mac beyond the roof's coordinates in the request. Octopus public
   product and rate endpoints supply the tariffs; product codes are discovered at runtime.
+- **Typical year.** The replay year's sunlight is scaled month by month to the roof's
+  10-year average (design §12), so one sunny or dull year doesn't skew payback; the view
+  says how this year compared, and falls back to this year's weather if the history
+  can't be fetched.
 - **Storage.** One settings key, `solarPlan` (roof, car-home days, savings rate, quotes in
   pence). No schema change; nothing computed is stored.
 - **Non-goals lifted, Solar view only:** amendment (l)'s "no tariff comparison" and "no
