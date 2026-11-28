@@ -189,8 +189,9 @@ body {
 
 .screen__head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
 }
 
 /* Panels & sections */
@@ -1188,6 +1189,11 @@ body {
 .segmented__btn + .segmented__btn {
   border-left: 1px solid var(--border);
 }
+@media (max-width: 480px) {
+  .segmented__btn {
+    padding: 0.4rem 0.6rem;
+  }
+}
 .segmented__btn.is-active {
   background: var(--accent);
   color: var(--accent-contrast, #fff);
@@ -2085,6 +2091,41 @@ body.privacy .chart:hover {
 .energy__solar-lines p:last-child,
 .energy__lines p:last-child {
   margin-bottom: 0;
+}
+.energy__split,
+.energy__unusual {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+.energy__split li {
+  margin-bottom: 0.6rem;
+}
+.energy__split-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.energy__split-figures {
+  white-space: nowrap;
+}
+.energy__split-bar {
+  height: 6px;
+  margin: 0.25rem 0;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.energy__split-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.energy__split-kwh {
+  font-size: 0.85em;
+}
+.energy__unusual li {
+  margin-bottom: 0.4rem;
 }
 .energy__best {
   font-weight: 600;
