@@ -48,11 +48,11 @@ describe('useEnergyData', () => {
     expect(view.range).toEqual({ from: '2026-10-01', to: '2026-11-01' });
     // 1490 half-hours in London October (25 Oct has 50) at 0.5 kWh.
     expect(view.fuels.electricity.summary.kWh).toBeCloseTo(745, 6);
-    // 30 days × 588p + 25 Oct 612.5 → 613p, plus 31 × 53p standing.
-    expect(view.fuels.electricity.summary.totalPence).toBe(19896);
-    // Oct 2025 at 0.4 kWh: 30 × 470p + 26 Oct 490p + 31 × 53p = 16233p.
-    expect(view.fuels.electricity.previous.totalPence).toBe(16233);
-    expect(view.fuels.electricity.change).toBeCloseTo(22.56, 1);
+    // Energy 30 × 588p + 25 Oct 612.5p = 18252.5 → 18253p; standing 31 × 53.35 = 1653.85 → 1654p.
+    expect(view.fuels.electricity.summary.totalPence).toBe(19907);
+    // Oct 2025 at 0.4 kWh: 30 × 470.4p + 26 Oct 490p = 14602p, + 1654p standing.
+    expect(view.fuels.electricity.previous.totalPence).toBe(16256);
+    expect(view.fuels.electricity.change).toBeCloseTo(22.46, 1);
     expect(view.chart).toHaveLength(31);
     expect(view.chart[0]).toMatchObject({ key: '2026-10-01', electricityPence: 641 });
     expect(view.inProgress).toBe(false);

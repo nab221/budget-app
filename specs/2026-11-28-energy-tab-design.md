@@ -126,8 +126,10 @@ New `src/engine/energy.js`, pure and tested, no network.
 - **Standing charge** = the day's `p/day` rate, counted for **every day in the window
   that falls inside an agreement**, whether or not readings arrived (that's what the
   bill does).
-- **Rounding.** Compute in fractional pence; round to integer pence **per day per fuel**
-  (energy + standing). Every total above that is a sum of integer pence. Rates are
+- **Rounding.** Compute in fractional pence and round to integer pence **once per
+  period** (month/year summary, chart bucket, month of the DD history). Rounding each day
+  would bill a 53.35p/day standing charge as 53p, about 11p a month low. *(Revised
+  after the final review; the first build rounded per day.)* Rates are
   stored and passed verbatim as fractional pence per kWh / per day — like
   `ratePencePerMile`, they're rates, not money.
 - **Day boundaries** are **Europe/London local dates** (slots arrive in UTC/with

@@ -163,7 +163,7 @@ describe('costDays', () => {
     // London 10 Nov is GMT, so the day starts at 00:00Z.
     const data = flat({ readings: slots('2026-11-10T00:00:00Z', 48, 0.5) });
     expect(costDays(data, '2026-11-10', '2026-11-11')).toEqual([
-      { day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53, totalPence: 641, hasReadings: true, approximate: false, unsupported: false },
+      { day: '2026-11-10', kWh: 24, energyPence: 588, standingPence: 53.35, totalPence: 641.35, hasReadings: true, approximate: false, unsupported: false },
     ]);
   });
 
@@ -180,7 +180,7 @@ describe('costDays', () => {
 
   it('charges the standing charge on a day with no readings', () => {
     const [day] = costDays(flat(), '2026-11-10', '2026-11-11');
-    expect(day).toMatchObject({ kWh: 0, energyPence: 0, standingPence: 53, totalPence: 53, hasReadings: false });
+    expect(day).toMatchObject({ kWh: 0, energyPence: 0, standingPence: 53.35, totalPence: 53.35, hasReadings: false });
   });
 
   it('charges nothing on a day outside every agreement', () => {
@@ -259,7 +259,7 @@ describe('costDays performance', () => {
     const started = performance.now();
     const days = costDays(data, '2025-11-01', '2026-12-01');
     expect(performance.now() - started).toBeLessThan(1000);
-    expect(days[0].energyPence).toBe(Math.round(0.2 * [...Array(48).keys()].reduce((a, i) => a + 10 + i, 0)));
+    expect(days[0].energyPence).toBeCloseTo(0.2 * [...Array(48).keys()].reduce((a, i) => a + 10 + i, 0), 6);
   });
 });
 
@@ -386,5 +386,17 @@ describe('monthlyDirectDebitPence', () => {
 describe('normaliseBalance', () => {
   it('returns positive for credit (sign confirmed by the owner in verification)', () => {
     expect(normaliseBalance(4800)).toBe(4800);
+  });
+});
+
+describe('rounding (once per period, not per day)', () => {
+  it('bills October\'s standing charge as 31 × 53.35p = £16.54, not 31 × 53p', () => {
+    const days = costDays(flat({ standing: 53.35 }), '2026-10-01', '2026-11-01');
+    expect(summarise(days).standingPence).toBe(1654);
+  });
+
+  it('rounds chart buckets once per bucket', () => {
+    const days = costDays(flat({ standing: 53.35 }), '2026-10-01', '2026-11-01');
+    expect(bucket(days, 'month')).toEqual([{ key: '2026-10', totalPence: 1654, kWh: 0 }]);
   });
 });

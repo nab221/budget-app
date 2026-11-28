@@ -131,6 +131,11 @@ export function percentChange(current, previous) {
 //   FuelData  = { fuel, agreements, readings, unitRates, standingCharges }
 //   DayCost   = { day, kWh, energyPence, standingPence, totalPence,
 //                 hasReadings, approximate, unsupported }
+//
+// DayCost money is UNROUNDED pence: a standing charge of 53.35p/day must bill
+// as 31 × 53.35 = 1654p a month, not 31 × 53. Everything that leaves the engine
+// for display (summarise, bucket, gapFilledMonths, suggestDirectDebit) is
+// rounded once, to integer pence, per period.
 
 const inWindow = (w, t) => Date.parse(w.from) <= t && (w.to == null || t < Date.parse(w.to));
 
@@ -172,7 +177,7 @@ function agreementAt(agreements, isoInstant) {
 /**
  * One cost row per London day in [from, to). The agreement and standing
  * charge for a day are looked up at noon UTC, clear of midnight rate changes.
- * Energy and standing charge are each rounded to whole pence per day.
+ * Money is left unrounded here and rounded once per period downstream.
  * @param {object} data FuelData
  * @param {string} from yyyy-MM-dd
  * @param {string} to   yyyy-MM-dd (exclusive)
@@ -193,7 +198,7 @@ export function costDays(data, from, to) {
     const agreement = agreementAt(data.agreements, noon);
     const tariff = agreement ? parseTariffCode(agreement.tariffCode) : null;
     const unsupported = tariff?.registers === 2;
-    const standingPence = agreement ? Math.round(rateAt(data.standingCharges, noon) ?? 0) : 0;
+    const standingPence = agreement ? rateAt(data.standingCharges, noon) ?? 0 : 0;
 
     const readings = unsupported ? [] : byDay.get(day) ?? [];
     let kWh = 0;
@@ -203,7 +208,7 @@ export function costDays(data, from, to) {
       const rate = unitRate(Date.parse(r.start));
       if (rate != null) energy += r.kWh * rate;
     }
-    const energyPence = Math.round(energy);
+    const energyPence = energy;
 
     out.push({
       day,
@@ -219,17 +224,19 @@ export function costDays(data, from, to) {
   return out;
 }
 
-/** Totals and coverage for a run of DayCost rows. */
+/** Totals (integer pence, rounded once) and coverage for a run of DayCost rows. */
 export function summarise(days) {
   const s = { kWh: 0, energyPence: 0, standingPence: 0, totalPence: 0, daysWithReadings: 0, dayCount: days.length, approximate: false };
   for (const d of days) {
     s.kWh += d.kWh;
     s.energyPence += d.energyPence;
     s.standingPence += d.standingPence;
-    s.totalPence += d.totalPence;
     if (d.hasReadings) s.daysWithReadings += 1;
     if (d.approximate) s.approximate = true;
   }
+  s.energyPence = Math.round(s.energyPence);
+  s.standingPence = Math.round(s.standingPence);
+  s.totalPence = s.energyPence + s.standingPence;
   return s;
 }
 
@@ -243,7 +250,7 @@ export function bucket(days, by) {
     b.kWh += d.kWh;
     map.set(key, b);
   }
-  return [...map.values()];
+  return [...map.values()].map((b) => ({ ...b, totalPence: Math.round(b.totalPence) }));
 }
 
 // ── Last 12 months and the suggested Direct Debit ──────────────────────────
@@ -279,7 +286,7 @@ export function gapFilledMonths(days) {
       month: m.month,
       kWh: m.kWh * scale,
       energyPence: Math.round(m.energy * scale),
-      standingPence: m.standingPence,
+      standingPence: Math.round(m.standingPence),
       missing: m.readingDays === 0,
     };
   });
