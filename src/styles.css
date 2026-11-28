@@ -1984,3 +1984,28 @@ body.privacy .chart:hover {
 .badge--pension-none {
   opacity: 0.6;
 }
+
+/* Energy tab (design 2026-11-28) */
+.energy__updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.energy__coverage {
+  margin: 0.75rem 0 0;
+}
+.energy__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.energy--stale {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}

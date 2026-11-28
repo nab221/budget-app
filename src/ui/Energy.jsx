@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { format } from 'date-fns';
+import { londonDay, periodRange, shiftPeriod } from '../engine/energy.js';
+import { octopusErrorMessage } from '../api/octopus.js';
+import PeriodSelector from './components/PeriodSelector.jsx';
+import EmptyState from './components/EmptyState.jsx';
+import { useEnergyData } from './energy/useEnergyData.js';
+import DirectDebitPanel from './energy/DirectDebitPanel.jsx';
+import FuelCards from './energy/FuelCards.jsx';
+import CostChart from './energy/CostChart.jsx';
+import { periodLabel } from './energy/format.js';
+
+const PERIODS = [
+  { value: 'month', label: 'Month' },
+  { value: 'year', label: 'Year' },
+];
+
+/**
+ * Energy tab (design `specs/2026-11-28-energy-tab-design.md`): electricity and
+ * gas usage and cost from the Octopus API, and the Direct Debit check. Fetched
+ * live and computed at read time — nothing is stored. `now` is for tests.
+ */
+export default function Energy({ onNavigate, now }) {
+  const today = londonDay((now ?? new Date()).toISOString());
+  const [period, setPeriod] = useState('month');
+  const [anchor, setAnchor] = useState(today.slice(0, 7));
+  const data = useEnergyData({ period, anchor, now });
+
+  const changePeriod = (next) => {
+    if (next === period) return;
+    if (next === 'year') setAnchor(anchor.slice(0, 4));
+    else setAnchor(anchor === today.slice(0, 4) ? today.slice(0, 7) : `${anchor}-12`);
+    setPeriod(next);
+  };
+  const nextDisabled = periodRange(period, shiftPeriod(period, anchor, 1)).from > today;
+
+  return (
+    <div className="screen">
+      <header className="screen__head">
+        <h2>Energy</h2>
+        {data.status !== 'unconfigured' && (
+          <div className="screen__head-actions">
+            <PeriodSelector value={period} onChange={changePeriod} options={PERIODS} />
+            <div className="taxyear-nav" role="group" aria-label="Period">
+              <button
+                type="button"
+                className="btn btn--sm"
+                aria-label="Previous period"
+                onClick={() => setAnchor((a) => shiftPeriod(period, a, -1))}
+              >
+                ‹
+              </button>
+              <span className="taxyear-nav__label">{periodLabel(period, anchor)}</span>
+              <button
+                type="button"
+                className="btn btn--sm"
+                aria-label="Next period"
+                disabled={nextDisabled}
+                onClick={() => setAnchor((a) => shiftPeriod(period, a, 1))}
+              >
+                ›
+              </button>
+            </div>
+            <span className="muted energy__updated">
+              {data.updatedAt && `Updated ${format(data.updatedAt, 'HH:mm')}`}
+              <button type="button" className="btn btn--sm" aria-label="Refresh" onClick={data.refresh}>
+                ↻
+              </button>
+            </span>
+          </div>
+        )}
+      </header>
+
+      {data.status === 'unconfigured' && (
+        <EmptyState title="Connect your Octopus account" hint="Add your account number and API key in Settings.">
+          <button type="button" className="btn btn--primary" onClick={() => onNavigate?.('settings')}>
+            Open Settings
+          </button>
+        </EmptyState>
+      )}
+
+      {data.status === 'error' && (
+        <div className="panel">
+          <p className="form__error">{octopusErrorMessage(data.error)}</p>
+          {['network', 'http'].includes(data.error?.code) || !data.error?.code ? (
+            <button type="button" className="btn" onClick={data.refresh}>Retry</button>
+          ) : null}
+        </div>
+      )}
+
+      {data.status === 'loading' && !data.view && <p className="muted">Loading from Octopus…</p>}
+
+      {data.dd && data.status !== 'error' && <DirectDebitPanel dd={data.dd} onNavigate={onNavigate} />}
+      {data.view && data.status !== 'error' && (
+        <div className={data.status === 'loading' ? 'energy--stale' : undefined}>
+          <FuelCards view={data.view} period={data.view.period} comparisonFrom={data.view.comparisonFrom} />
+          <CostChart chart={data.view.chart} period={data.view.period} />
+        </div>
+      )}
+    </div>
+  );
+}

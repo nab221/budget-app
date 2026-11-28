@@ -72,7 +72,9 @@ function computeView(fuelData, { period, range, cmp, inProgress }) {
   const previousTotalPence = list.reduce((a, f) => a + f.previous.totalPence, 0);
   const comparable = list.length > 0 && list.every((f) => f.previous.daysWithReadings > 0);
   return {
+    period,
     range,
+    comparisonFrom: cmp.from,
     fuels,
     total: { totalPence, previousTotalPence, change: comparable ? percentChange(totalPence, previousTotalPence) : null },
     chart: [...chart.values()],
