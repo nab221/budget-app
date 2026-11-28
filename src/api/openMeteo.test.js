@@ -1,0 +1,54 @@
+import { describe, it, expect, vi } from 'vitest';
+import { createOpenMeteoClient, OpenMeteoError, openMeteoErrorMessage } from './openMeteo.js';
+
+const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const args = { latitude: 51.5, longitude: -0.12, tilt: 35, azimuth: 0, startDate: '2025-01-01', endDate: '2025-12-31' };
+
+describe('openMeteo getHourly', () => {
+  it('requests every parameter and parses the hourly arrays', async () => {
+    const fetch = vi.fn(async () =>
+      json({ hourly: { time: ['2025-01-01T00:00', '2025-01-01T01:00'], global_tilted_irradiance: [0, 5.5], temperature_2m: [3, null] } })
+    );
+    const out = await createOpenMeteoClient({ fetch }).getHourly(args);
+    expect(out).toEqual({ time: ['2025-01-01T00:00', '2025-01-01T01:00'], gti: [0, 5.5], temperature: [3, null] });
+    const url = new URL(fetch.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe('https://archive-api.open-meteo.com/v1/archive');
+    const q = url.searchParams;
+    expect(q.get('latitude')).toBe('51.5');
+    expect(q.get('longitude')).toBe('-0.12');
+    expect(q.get('tilt')).toBe('35');
+    expect(q.get('azimuth')).toBe('0');
+    expect(q.get('start_date')).toBe('2025-01-01');
+    expect(q.get('end_date')).toBe('2025-12-31');
+    expect(q.get('hourly')).toBe('global_tilted_irradiance,temperature_2m');
+    expect(q.get('timezone')).toBe('GMT');
+  });
+
+  it('maps a rejected fetch to a network error', async () => {
+    const fetch = vi.fn(async () => { throw new TypeError('offline'); });
+    await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('re-throws AbortError untouched', async () => {
+    const abort = Object.assign(new Error('x'), { name: 'AbortError' });
+    const fetch = vi.fn(async () => { throw abort; });
+    await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toBe(abort);
+  });
+
+  it('maps HTTP 400 to an http error', async () => {
+    const fetch = vi.fn(async () => json({}, 400));
+    await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toMatchObject({ code: 'http' });
+  });
+
+  it('rejects a body without hourly data', async () => {
+    const fetch = vi.fn(async () => json({}));
+    await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toMatchObject({ code: 'http' });
+  });
+});
+
+describe('openMeteoErrorMessage', () => {
+  it('is one plain message', () => {
+    expect(openMeteoErrorMessage(new OpenMeteoError('network'))).toBe("Couldn't fetch sunlight data");
+    expect(openMeteoErrorMessage(new OpenMeteoError('http'))).toBe("Couldn't fetch sunlight data");
+  });
+});

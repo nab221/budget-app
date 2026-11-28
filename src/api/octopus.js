@@ -168,5 +168,15 @@ export function createOctopusClient({ accountNumber, apiKey, fetch }) {
     return balance;
   }
 
-  return { getAccount, getFuelData, getBalanceRaw };
+  /** All current Octopus domestic products (public endpoint). */
+  const getProducts = (signal) =>
+    getAllPages(`${BASE}/products/?${new URLSearchParams({ brand: 'OCTOPUS_ENERGY', is_business: 'false', page_size: '200' })}`, signal);
+
+  const getProductDetail = (code, signal) => getJson(`${BASE}/products/${encodeURIComponent(code)}/`, signal);
+
+  /** Electricity rates for any tariff code over [fromIso, toIso). */
+  const getTariffRates = (tariffCode, kind, fromIso, toIso, signal) =>
+    getRates('electricity', tariffCode, kind, fromIso, toIso, signal);
+
+  return { getAccount, getFuelData, getBalanceRaw, getProducts, getProductDetail, getTariffRates };
 }
