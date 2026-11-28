@@ -142,6 +142,17 @@ describe('Energy tab — Usage | Solar switch', () => {
     expect(screen.getByRole('button', { name: 'Previous period' })).toBeTruthy();
     expect(screen.queryByText(/^Free first:/)).toBeNull();
   });
+
+  it('shows the Updated time and a refresh button on Solar that refreshes the Solar data', () => {
+    hook({ updatedAt: new Date(2026, 10, 28, 9, 41) });
+    render(<Energy onNavigate={() => {}} now={NOW} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Solar' }));
+    const button = screen.getByRole('button', { name: 'Refresh' });
+    expect(button.closest('header')).toBeTruthy();
+    expect(text(button.parentElement.textContent)).toBe('Updated 09:41↻');
+    fireEvent.click(button);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Solar view', () => {
@@ -165,6 +176,35 @@ describe('Solar view', () => {
     expect(screen.getByText("You're already on the cheapest tariff without buying anything.")).toBeTruthy();
     expect(screen.queryByText(/^Free first:/)).toBeNull();
     expect(screen.queryByText(/^Best:/)).toBeNull();
+  });
+
+  it('does not claim the cheapest tariff when the current tariff could not be priced', () => {
+    hook({ model: model({ freeSwitch: { tariffId: 'iog', costPence: 150000, todayCostPence: null, savingVsTodayPence: null } }) });
+    render(<SolarView now={NOW} />);
+    expect(screen.queryByText(/already on the cheapest tariff/)).toBeNull();
+    expect(screen.queryByText(/^Free first:/)).toBeNull();
+    expect(text(screen.getByText(/^Savings below are measured against/).textContent)).toBe(
+      "Savings below are measured against Intelligent Go with nothing bought (we couldn't price your current tariff).",
+    );
+  });
+
+  it('says when nothing beats keeping the money in savings', () => {
+    hook({ model: model({ best: { tariffId: 'iog', kwp: 2, batteryKwh: 0, source: 'grid' } }) });
+    render(<SolarView now={NOW} />);
+    expect(screen.queryByText(/^Best:/)).toBeNull();
+    expect(text(screen.getByText(/^None of these/).textContent)).toBe(
+      "None of these beat keeping the money in savings. Closest: 2 kW + 0 kWh on Intelligent Go — adds £300/yr, doesn't pay back within 25 yrs, −£800 vs savings over 25 yrs",
+    );
+  });
+
+  it('says a scenario costs more a year rather than adding a negative saving', () => {
+    const m = model({ best: { tariffId: 'iog', kwp: 2, batteryKwh: 0, source: 'grid' } });
+    m.grid.iog[1][0] = cell({ annualSavingPence: -5000, paybackYears: null, npvPence: -900000 });
+    hook({ model: m });
+    render(<SolarView now={NOW} />);
+    expect(text(screen.getByText(/^None of these/).textContent)).toBe(
+      "None of these beat keeping the money in savings. Closest: 2 kW + 0 kWh on Intelligent Go — costs £50/yr more, doesn't pay back within 25 yrs, −£9,000 vs savings over 25 yrs",
+    );
   });
 
   it('opens on the best tariff and stars the best cell', () => {
@@ -191,7 +231,7 @@ describe('Solar view', () => {
   });
 
   it('lists a quote by its label, and stars it when it is the best', () => {
-    hook({ model: model({ best: { tariffId: 'iog', kwp: 4.3, batteryKwh: 9.5, source: 'quote', label: 'Acme Solar' } }) });
+    hook({ model: model({ best: { tariffId: 'iog', kwp: 4.3, batteryKwh: 9.5, source: 'quote', label: 'Acme Solar', index: 0 } }) });
     render(<SolarView now={NOW} />);
     const quotes = screen.getByRole('table', { name: /Your quotes/ });
     expect(within(quotes).getByRole('rowheader', { name: /Acme Solar/ })).toBeTruthy();
@@ -200,6 +240,29 @@ describe('Solar view', () => {
     expect(within(screen.getByRole('table', { name: /Payback/ })).queryByText(/★/)).toBeNull();
     expect(text(screen.getByText(/^Best:/).textContent)).toBe(
       'Best: Acme Solar (4.3 kW + 9.5 kWh) on Intelligent Go — adds £650/yr, pays back in 13 yrs, +£500 vs savings over 25 yrs',
+    );
+  });
+
+  it('stars the second of two identical unlabelled quotes when it is the best, and names it in the headline', () => {
+    const q = (iog) => ({
+      label: '', kwp: 4.3, batteryKwh: 9.5, pricePence: 1200000,
+      cells: { flexible: cell(), go: 'unavailable', iog, flux: cell() },
+    });
+    hook({
+      model: model({
+        quotes: [
+          q(cell({ annualSavingPence: 60000, paybackYears: 14, npvPence: 20000 })),
+          q(cell({ annualSavingPence: 65000, paybackYears: 13, npvPence: 50000 })),
+        ],
+        best: { tariffId: 'iog', kwp: 4.3, batteryKwh: 9.5, source: 'quote', label: '', index: 1 },
+      }),
+    });
+    render(<SolarView now={NOW} />);
+    const quotes = screen.getByRole('table', { name: /Your quotes/ });
+    expect(within(quotes).getByRole('button', { name: /^Quote 1 / }).textContent).not.toMatch(/★/);
+    expect(within(quotes).getByRole('button', { name: /^Quote 2 / }).textContent).toMatch(/★/);
+    expect(text(screen.getByText(/^Best:/).textContent)).toBe(
+      'Best: Quote 2 (4.3 kW + 9.5 kWh) on Intelligent Go — adds £650/yr, pays back in 13 yrs, +£500 vs savings over 25 yrs',
     );
   });
 
@@ -328,6 +391,32 @@ describe('Solar plan form', () => {
       PLAN.quotes[0],
       { label: 'Sunny Ltd', kwp: 5, batteryKwh: 10, pricePence: 850050 },
     ]);
+  });
+
+  it('rejects a quote size that is not a number instead of saving it as 0', () => {
+    render(<SolarView now={NOW} />);
+    fireEvent.click(screen.getByRole('button', { name: /Your roof & costs/ }));
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '8,500' } });
+    fireEvent.change(screen.getByLabelText('Battery (kWh)'), { target: { value: '10' } });
+    for (const typo of ['4.3kW', '4,3', '-1']) {
+      fireEvent.change(screen.getByLabelText('Panels (kW)'), { target: { value: typo } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add quote' }));
+      expect(screen.getByRole('alert').textContent).toBe('Enter panel size in kW, e.g. 4.3');
+    }
+    fireEvent.change(screen.getByLabelText('Panels (kW)'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Battery (kWh)'), { target: { value: '9.5kWh' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add quote' }));
+    expect(screen.getByRole('alert').textContent).toBe('Enter battery size in kWh, e.g. 9.5');
+    expect(savePlan).not.toHaveBeenCalled();
+  });
+
+  it('treats a blank quote size as none', () => {
+    render(<SolarView now={NOW} />);
+    fireEvent.click(screen.getByRole('button', { name: /Your roof & costs/ }));
+    fireEvent.change(screen.getByLabelText('Panels (kW)'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '6,000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add quote' }));
+    expect(savePlan.mock.calls[0][0].quotes[1]).toEqual({ label: '', kwp: 4, batteryKwh: 0, pricePence: 600000 });
   });
 
   it('removes a quote', () => {

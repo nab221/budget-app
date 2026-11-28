@@ -15,8 +15,8 @@ and owner decisions: `specs/2026-11-28-solar-sizing-design.md`. In brief:
 - **What it shows.** The last 12 complete months of half-hourly electricity readings are
   replayed against modelled solar for one roof face, for a range of panel sizes × batteries
   of 0 / 5 / 10 / 15 kWh, on Flexible, Go, Intelligent Go and Flux. Each option shows its
-  payback and 25-year gain against its yearly saving. The owner's own quotes are extra rows
-  alongside the typical-price ones.
+  payback and 25-year gain versus keeping the money in savings. The owner's own quotes are
+  extra rows alongside the typical-price ones.
 - **Owner decisions.** Savings are measured against the **best free tariff switch** (the
   cheapest no-hardware option among Flexible / Go / Intelligent Go), not the current tariff.
   Payback is the year from which the owner stays ahead for good. Today's prices are held

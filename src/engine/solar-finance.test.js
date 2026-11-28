@@ -169,7 +169,7 @@ describe('runSolarModel', () => {
     const b = model.best;
     const cell = b.source === 'grid'
       ? model.grid[b.tariffId][model.panelSizes.indexOf(b.kwp)][model.batterySizes.indexOf(b.batteryKwh)]
-      : model.quotes.find((q) => q.label === b.label).cells[b.tariffId];
+      : model.quotes[b.index].cells[b.tariffId];
     expect(cell.npvPence).toBe(max);
     expect(b.kwp === 0 && b.batteryKwh === 0).toBe(false);
   });
@@ -184,6 +184,15 @@ describe('runSolarModel', () => {
     expect(c.isReference).toBe(false);
     expect(c.annualSavingPence).toBe(model.freeSwitch.costPence - c.result.costPence);
     expect(q.cells.flux.eligible).toBe(true);
+  });
+  it('best names a quote by index, so same-spec unlabelled quotes stay distinct', () => {
+    const quotes = [
+      { kwp: 4.3, batteryKwh: 9.5, pricePence: 1000000, label: '' },
+      { kwp: 4.3, batteryKwh: 9.5, pricePence: 1, label: '' },
+    ];
+    const m = runSolarModel({ ...base, tariffs: mkTariffs(), quotes });
+    expect(m.best).toMatchObject({ source: 'quote', index: 1, kwp: 4.3, batteryKwh: 9.5 });
+    expect(m.quotes[m.best.index].cells[m.best.tariffId].npvPence).toBeGreaterThan(m.quotes[0].cells[m.best.tariffId].npvPence);
   });
   it('reuses a grid simulation when a quote matches a grid size', () => {
     const m = runSolarModel({ ...base, tariffs: mkTariffs(), quotes: [{ kwp: 4, batteryKwh: 10, pricePence: 1200000, label: 'Same' }] });

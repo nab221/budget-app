@@ -12,7 +12,8 @@
  * public `/products/` list serves PRODUCTS; Go and Flux publish half-hourly
  * London-clock rates (SOLAR_RATES), Outgoing a flat rate, and Intelligent Go no
  * unit rates or standing charges — only its product detail (IOG_DETAIL), which
- * `noIogDetail` turns into a 404.
+ * `noIogDetail` turns into a 404. `statuses` maps a URL substring to an HTTP
+ * error status served instead of the normal response.
  */
 import { vi } from 'vitest';
 import { londonSlotOfDay } from '../../engine/solar.js';
@@ -99,10 +100,13 @@ function accountWith(elecTariffCode) {
 export function fakeOctopus({
   accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {}, gapDays = [], readingsUntil = null,
   gasReadingsUntil = null, noUnitRates = false, elecTariffCode = null, readingsFrom = null, noIogDetail = false,
+  statuses = {},
 } = {}) {
   return vi.fn(async (url, init) => {
     const delay = Object.entries(delays).find(([k]) => url.includes(k))?.[1];
     if (delay) await new Promise((r) => setTimeout(r, delay));
+    const status = Object.entries(statuses).find(([k]) => url.includes(k))?.[1];
+    if (status) return json({}, status);
     if (url.includes('/graphql/')) {
       if (balanceStatus !== 200) return json({}, balanceStatus);
       if (init.body.includes('obtainKrakenToken')) return json({ data: { obtainKrakenToken: { token: 'tok' } } });

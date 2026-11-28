@@ -40,6 +40,36 @@ describe('openMeteo getHourly', () => {
     await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toMatchObject({ code: 'http' });
   });
 
+  it('maps an unparseable body to an http error', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } }));
+    const err = await createOpenMeteoClient({ fetch }).getHourly(args).catch((e) => e);
+    expect(err).toBeInstanceOf(OpenMeteoError);
+    expect(err.code).toBe('http');
+    expect(openMeteoErrorMessage(err)).toBe("Couldn't fetch sunlight data");
+  });
+
+  it('re-throws an AbortError while reading the body untouched', async () => {
+    const abort = Object.assign(new Error('x'), { name: 'AbortError' });
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw abort; } }));
+    await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toBe(abort);
+  });
+
+  it('rejects hourly data without time or irradiance arrays', async () => {
+    const bodies = [
+      { hourly: { global_tilted_irradiance: [0], temperature_2m: [3] } },
+      { hourly: { time: 'x', global_tilted_irradiance: [0] } },
+      { hourly: { time: ['2025-01-01T00:00'] } },
+      { hourly: { time: ['2025-01-01T00:00'], global_tilted_irradiance: null } },
+      null,
+    ];
+    for (const body of bodies) {
+      const fetch = vi.fn(async () => json(body));
+      const err = await createOpenMeteoClient({ fetch }).getHourly(args).catch((e) => e);
+      expect(err).toBeInstanceOf(OpenMeteoError);
+      expect(err.code).toBe('http');
+    }
+  });
+
   it('rejects a body without hourly data', async () => {
     const fetch = vi.fn(async () => json({}));
     await expect(createOpenMeteoClient({ fetch }).getHourly(args)).rejects.toMatchObject({ code: 'http' });

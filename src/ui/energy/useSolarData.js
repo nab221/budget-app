@@ -25,10 +25,11 @@ function londonMidnight(day) {
 /** Today's rate windows → the rate in force at `t` (ms), or null. */
 const rateAt = (rates, t) => rates.find((r) => Date.parse(r.from) <= t && t < Date.parse(r.to))?.value ?? null;
 
-// A tariff that can't be priced (404, bad data) is just unavailable; network,
-// auth and other errors still fail the whole load.
-const unpricedOnHttp = (err) => {
-  if (err instanceof OctopusError && err.code === 'http') return null;
+// A tariff that can't be priced (404, bad data) is just unavailable. Network,
+// auth and other HTTP errors (5xx, 429) fail the whole load, so it isn't cached
+// and Retry shows.
+const unpricedOnNotFound = (err) => {
+  if (err instanceof OctopusError && err.code === 'http' && err.status === 404) return null;
   throw err;
 };
 
@@ -42,13 +43,13 @@ function todaysPrices(client, code, today, { standing = true } = {}) {
     standing ? client.getTariffRates(code, 'standing-charges', fromIso, toIso) : [],
   ]).then(
     ([unit, charges]) => ({ prices: priceProfile(unit, today), standingPence: rateAt(charges, noon) }),
-    unpricedOnHttp,
+    unpricedOnNotFound,
   );
 }
 
 /** Intelligent Go from its product detail (it publishes no standard-unit-rates). */
 async function iogFromDetail(client, product, region) {
-  const detail = await client.getProductDetail(product).catch(unpricedOnHttp);
+  const detail = await client.getProductDetail(product).catch(unpricedOnNotFound);
   const dd = detail?.four_rate_ev_electricity_tariffs?.[`_${region}`]?.direct_debit_monthly;
   const dayRate = dd?.day_unit_rate_inc_vat;
   const nightRate = dd?.night_unit_rate_inc_vat;
@@ -210,7 +211,7 @@ export function useSolarData({ now } = {}) {
     })().then(
       (data) => {
         if (cancelled || run !== runRef.current) return;
-        setFetched({ key: fetchKey, status: 'ready', error: null, data });
+        setFetched({ key: fetchKey, status: 'ready', error: null, data, updatedAt: new Date() });
       },
       (error) => {
         if (cancelled || run !== runRef.current) return;
@@ -285,6 +286,7 @@ export function useSolarData({ now } = {}) {
     model: status === 'ready' ? model : null,
     monthsWithReadings: data?.monthsWithReadings ?? null,
     range: data?.range ?? null,
+    updatedAt: current?.updatedAt ?? null,
     plan,
     savePlan,
     refresh,

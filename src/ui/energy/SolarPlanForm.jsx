@@ -104,10 +104,20 @@ export default function SolarPlanForm({ plan, savePlan, prompt }) {
   };
 
   const addQuote = () => {
-    const kwp = num(quote.kwp) ?? 0;
-    const batteryKwh = num(quote.batteryKwh) ?? 0;
+    // Blank is none; anything else must be a plain number (no "4.3kW" or "4,3").
+    const size = (s) => (String(s).trim() === '' ? 0 : num(s));
+    const kwp = size(quote.kwp);
+    const batteryKwh = size(quote.batteryKwh);
+    if (kwp == null || kwp < 0) {
+      setError('Enter panel size in kW, e.g. 4.3');
+      return;
+    }
+    if (batteryKwh == null || batteryKwh < 0) {
+      setError('Enter battery size in kWh, e.g. 9.5');
+      return;
+    }
     const pricePence = quote.price == null ? 0 : toPence(quote.price);
-    if (kwp < 0 || batteryKwh < 0 || (kwp === 0 && batteryKwh === 0) || pricePence <= 0) {
+    if ((kwp === 0 && batteryKwh === 0) || pricePence <= 0) {
       setError("Enter the quote's panels or battery size, and its price.");
       return;
     }

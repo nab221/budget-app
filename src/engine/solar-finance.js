@@ -154,7 +154,7 @@ export function runSolarModel({
     );
   }
 
-  quoteRows.forEach((row) => {
+  quoteRows.forEach((row, index) => {
     for (const id of ids) {
       const tariff = avail(id);
       if (!tariff || !freeSwitch) {
@@ -163,7 +163,7 @@ export function runSolarModel({
       }
       const cell = makeCell(tariff, row.kwp, row.batteryKwh, row.pricePence, replacementPence(row.kwp, row.batteryKwh), false);
       row.cells[id] = cell;
-      consider(cell, { tariffId: id, kwp: row.kwp, batteryKwh: row.batteryKwh, source: 'quote', label: row.label });
+      consider(cell, { tariffId: id, kwp: row.kwp, batteryKwh: row.batteryKwh, source: 'quote', label: row.label, index });
     }
   });
 

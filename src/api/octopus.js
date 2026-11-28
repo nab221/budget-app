@@ -19,11 +19,16 @@ const MESSAGES = {
 };
 
 export class OctopusError extends Error {
-  /** @param {'auth'|'not-found'|'network'|'http'} code */
-  constructor(code, detail) {
+  /**
+   * @param {'auth'|'not-found'|'network'|'http'} code
+   * @param {string} [detail]
+   * @param {number} [status] the HTTP status, when the error came from a response
+   */
+  constructor(code, detail, status) {
     super(detail ? `${MESSAGES[code]} (${detail})` : MESSAGES[code]);
     this.name = 'OctopusError';
     this.code = code;
+    if (status != null) this.status = status;
   }
 }
 
@@ -55,9 +60,9 @@ export function createOctopusClient({ accountNumber, apiKey, fetch }) {
       if (err?.name === 'AbortError') throw err;
       throw new OctopusError('network');
     }
-    if (res.status === 401 || res.status === 403) throw new OctopusError('auth');
-    if (res.status === 404) throw new OctopusError(notFound, notFound === 'http' ? 'HTTP 404' : undefined);
-    if (!res.ok) throw new OctopusError('http', `HTTP ${res.status}`);
+    if (res.status === 401 || res.status === 403) throw new OctopusError('auth', undefined, res.status);
+    if (res.status === 404) throw new OctopusError(notFound, notFound === 'http' ? 'HTTP 404' : undefined, 404);
+    if (!res.ok) throw new OctopusError('http', `HTTP ${res.status}`, res.status);
     return res.json();
   }
 

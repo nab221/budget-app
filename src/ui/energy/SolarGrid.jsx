@@ -65,11 +65,10 @@ function Cell({ cell, name, tariffId, noHardware, best, selected, onSelect }) {
 const isBestGrid = (best, tariffId, kwp, batteryKwh) =>
   best?.source === 'grid' && best.tariffId === tariffId && best.kwp === kwp && best.batteryKwh === batteryKwh;
 
-/** Index of the quote row `best` points at (first match), or -1. */
+/** Index of the quote row `best` points at, or -1. */
 export function bestQuoteIndex(model) {
   const b = model.best;
-  if (b?.source !== 'quote') return -1;
-  return model.quotes.findIndex((q) => q.label === b.label && q.kwp === b.kwp && q.batteryKwh === b.batteryKwh);
+  return b?.source === 'quote' ? b.index : -1;
 }
 
 export const quoteName = (q, i) => q.label || `Quote ${i + 1}`;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { addMonths } from '../../engine/energy.js';
 import { octopusErrorMessage } from '../../api/octopus.js';
 import { OpenMeteoError, openMeteoErrorMessage } from '../../api/openMeteo.js';
@@ -8,6 +9,7 @@ import { useSolarData } from './useSolarData.js';
 import SolarPlanForm from './SolarPlanForm.jsx';
 import SolarGrid, { quoteName } from './SolarGrid.jsx';
 import SolarDetail from './SolarDetail.jsx';
+import RefreshControl from './RefreshControl.jsx';
 import { TARIFF_IDS, TARIFF_LABELS, hardwareLabel, monthLabel, signOf } from './format.js';
 
 function errorMessage(error) {
@@ -47,8 +49,7 @@ function bestCell(model) {
   const b = model.best;
   if (!b) return null;
   if (b.source === 'quote') {
-    const q = model.quotes.find((row) => row.label === b.label && row.kwp === b.kwp && row.batteryKwh === b.batteryKwh);
-    return q?.cells[b.tariffId] ?? null;
+    return model.quotes[b.index]?.cells[b.tariffId] ?? null;
   }
   const rows = model.grid[b.tariffId];
   return rows === 'unavailable' ? null : rows[model.panelSizes.indexOf(b.kwp)]?.[model.batterySizes.indexOf(b.batteryKwh)] ?? null;
@@ -59,20 +60,36 @@ function Headline({ model, range }) {
   const best = model.best;
   const cell = bestCell(model);
   const sizes = best && `${best.kwp} kW + ${best.batteryKwh} kWh`;
-  const what = best && (best.source === 'quote' ? `${best.label || 'Your quote'} (${sizes})` : sizes);
+  const what = best && (best.source === 'quote' ? `${quoteName(model.quotes[best.index], best.index)} (${sizes})` : sizes);
+  const saving = fs.savingVsTodayPence;
+  let free;
+  if (saving == null) {
+    free = (
+      <p>
+        Savings below are measured against {TARIFF_LABELS[fs.tariffId]} with nothing bought (we couldn&apos;t price
+        your current tariff).
+      </p>
+    );
+  } else if (saving > 0) {
+    free = (
+      <p>
+        Free first: switching to {TARIFF_LABELS[fs.tariffId]} saves <Money pence={saving} whole />/yr
+        with nothing to buy. Savings below are on top of that.
+      </p>
+    );
+  } else {
+    free = <p>You&apos;re already on the cheapest tariff without buying anything.</p>;
+  }
   return (
     <section className="panel energy__solar-lines" aria-label="Summary">
-      {fs.savingVsTodayPence != null && fs.savingVsTodayPence > 0 ? (
-        <p>
-          Free first: switching to {TARIFF_LABELS[fs.tariffId]} saves <Money pence={fs.savingVsTodayPence} whole />/yr
-          with nothing to buy. Savings below are on top of that.
-        </p>
-      ) : (
-        <p>You&apos;re already on the cheapest tariff without buying anything.</p>
-      )}
+      {free}
       {best && cell && (
         <p className="energy__best">
-          Best: {what} on {TARIFF_LABELS[best.tariffId]} — adds <Money pence={cell.annualSavingPence} whole />/yr,{' '}
+          {cell.npvPence < 0 ? 'None of these beat keeping the money in savings. Closest: ' : 'Best: '}
+          {what} on {TARIFF_LABELS[best.tariffId]} —{' '}
+          {cell.annualSavingPence >= 0
+            ? <>adds <Money pence={cell.annualSavingPence} whole />/yr</>
+            : <>costs <Money pence={-cell.annualSavingPence} whole />/yr more</>},{' '}
           {cell.paybackYears != null ? `pays back in ${cell.paybackYears} yrs` : "doesn't pay back within 25 yrs"},{' '}
           {signOf(cell.npvPence)}<Money pence={Math.abs(cell.npvPence)} whole /> vs savings over 25 yrs
         </p>
@@ -116,8 +133,9 @@ function TariffTabs({ model, value, onChange }) {
  * Energy tab, Solar view (solar design §8): what panels and a battery would
  * save, across sizes and tariffs, from the last 12 months of readings. All
  * fetching and modelling is in `useSolarData`; this only lays it out.
+ * `headerSlot` (an element in the Energy header) gets the refresh control.
  */
-export default function SolarView({ now, onNavigate }) {
+export default function SolarView({ now, onNavigate, headerSlot = null }) {
   const data = useSolarData({ now });
   const { status, model, plan } = data;
   const [picked, setPicked] = useState(null);
@@ -142,6 +160,7 @@ export default function SolarView({ now, onNavigate }) {
 
   return (
     <>
+      {headerSlot && createPortal(<RefreshControl updatedAt={data.updatedAt} onRefresh={data.refresh} />, headerSlot)}
       {showForm && (
         <SolarPlanForm
           plan={plan}

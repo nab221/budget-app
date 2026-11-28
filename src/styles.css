@@ -1992,6 +1992,9 @@ body.privacy .chart:hover {
   gap: 0.4rem;
   font-size: 0.85rem;
 }
+.energy__head-slot {
+  display: contents;
+}
 .energy__coverage {
   margin: 0.75rem 0 0;
 }

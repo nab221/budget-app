@@ -42,9 +42,18 @@ export function createOpenMeteoClient({ fetch }) {
       throw new OpenMeteoError('network');
     }
     if (!res.ok) throw new OpenMeteoError('http', `HTTP ${res.status}`);
-    const body = await res.json();
+    let body;
+    try {
+      body = await res.json();
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new OpenMeteoError('http', 'unreadable response');
+    }
     const h = body?.hourly;
     if (!h) throw new OpenMeteoError('http', 'no hourly data');
+    if (!Array.isArray(h.time) || !Array.isArray(h.global_tilted_irradiance)) {
+      throw new OpenMeteoError('http', 'malformed hourly data');
+    }
     return { time: h.time, gti: h.global_tilted_irradiance, temperature: h.temperature_2m };
   }
 

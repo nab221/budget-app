@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { format } from 'date-fns';
 import { londonDay, periodRange, shiftPeriod } from '../engine/energy.js';
 import { octopusErrorMessage } from '../api/octopus.js';
 import PeriodSelector from './components/PeriodSelector.jsx';
@@ -9,6 +8,7 @@ import DirectDebitPanel from './energy/DirectDebitPanel.jsx';
 import FuelCards from './energy/FuelCards.jsx';
 import CostChart from './energy/CostChart.jsx';
 import SolarView from './energy/SolarView.jsx';
+import RefreshControl from './energy/RefreshControl.jsx';
 import { periodLabel } from './energy/format.js';
 
 const VIEWS = [
@@ -33,6 +33,7 @@ export default function Energy({ onNavigate, now }) {
   const [period, setPeriod] = useState('month');
   const [anchor, setAnchor] = useState(today.slice(0, 7));
   const [view, setView] = useState('usage');
+  const [solarSlot, setSolarSlot] = useState(null);
   const data = useEnergyData({ period, anchor, now });
 
   const changePeriod = (next) => {
@@ -73,14 +74,11 @@ export default function Energy({ onNavigate, now }) {
                     ›
                   </button>
                 </div>
-                <span className="muted energy__updated">
-                  {data.updatedAt && `Updated ${format(data.updatedAt, 'HH:mm')}`}
-                  <button type="button" className="btn btn--sm" aria-label="Refresh" onClick={data.refresh}>
-                    ↻
-                  </button>
-                </span>
+                <RefreshControl updatedAt={data.updatedAt} onRefresh={data.refresh} />
               </>
             )}
+            {/* The Solar view portals its own refresh control (its data) into this slot. */}
+            {view === 'solar' && <span ref={setSolarSlot} className="energy__head-slot" />}
           </div>
         )}
       </header>
@@ -93,7 +91,7 @@ export default function Energy({ onNavigate, now }) {
         </EmptyState>
       )}
 
-      {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} />}
+      {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} headerSlot={solarSlot} />}
 
       {view === 'usage' && data.status === 'error' && (
         <div className="panel">

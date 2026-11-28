@@ -144,6 +144,29 @@ describe('useSolarData', () => {
     expect(Array.isArray(result.current.model.grid.go)).toBe(true);
   });
 
+  it('fails the load (with Retry) on a transient tariff error instead of caching it as unpriced', async () => {
+    await configure();
+    install({ octopus: { statuses: { 'GO-VAR-22-10-14/electricity-tariffs': 503 } } });
+    const { result } = renderHook(() => useSolarData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('error'), READY);
+    expect(result.current.error.code).toBe('http');
+    expect(result.current.model).toBeNull();
+
+    install(); // the outage clears; Retry refetches
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    expect(Array.isArray(result.current.model.grid.go)).toBe(true);
+  });
+
+  it('marks a tariff unavailable when its rates are not found (404)', async () => {
+    await configure();
+    install({ octopus: { statuses: { 'GO-VAR-22-10-14/electricity-tariffs': 404 } } });
+    const { result } = renderHook(() => useSolarData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    expect(result.current.model.grid.go).toBe('unavailable');
+    expect(Array.isArray(result.current.model.grid.flexible)).toBe(true);
+  });
+
   it('is a prices error when no tariff can be priced', async () => {
     await configure();
     install({ octopus: { noUnitRates: true, noIogDetail: true } });
@@ -202,8 +225,12 @@ describe('useSolarData', () => {
     const { met } = install();
     const { result } = renderHook(() => useSolarData({ now: NOW }));
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    const first = result.current.updatedAt;
+    expect(first).toBeInstanceOf(Date);
+    await act(() => new Promise((r) => setTimeout(r, 5)));
     act(() => result.current.refresh());
     await waitFor(() => expect(met).toHaveBeenCalledTimes(2), READY);
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    expect(result.current.updatedAt.getTime()).toBeGreaterThan(first.getTime());
   });
 });

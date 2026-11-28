@@ -87,6 +87,13 @@ describe('getAccount', () => {
     await expect(client(router([[BASE, () => json({}, 404)]])).getAccount()).rejects.toMatchObject({ code: 'not-found' });
   });
 
+  it('keeps the HTTP status on errors from a response, without changing code or message', async () => {
+    const statusOf = async (status) => client(router([[BASE, () => json({}, status)]])).getAccount().catch((e) => e);
+    expect(await statusOf(401)).toMatchObject({ code: 'auth', status: 401, message: 'Octopus rejected the API key — check it in Settings' });
+    expect(await statusOf(404)).toMatchObject({ code: 'not-found', status: 404, message: 'Account number not found' });
+    expect(await statusOf(503)).toMatchObject({ code: 'http', status: 503, message: 'Octopus returned an error (HTTP 503)' });
+  });
+
   it('maps a network failure to a network error', async () => {
     const fetch = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
     const err = await client(fetch).getAccount().catch((e) => e);
