@@ -11,6 +11,12 @@ describe('panelSizes', () => {
     expect(panelSizes(4.5)).toEqual([0, 2, 2.5, 3.5, 4, 4.5]); // 2, 2.625, 3.25, 3.875, 4.5 -> 2.5, 3.5, 4, 4.5
     expect(panelSizes(10)).toEqual([0, 2, 4, 6, 8, 10]);
   });
+  it('never rounds above the roof', () => {
+    expect(panelSizes(4.3)).toEqual([0, 2, 2.5, 3, 3.5, 4]); // 2, 2.575, 3.15, 3.725, 4.3 -> 2, 2.5, 3, 3.5, 4.5 capped at 4
+    expect(panelSizes(4.8)).toEqual([0, 2, 2.5, 3.5, 4, 4.5]); // 2, 2.7, 3.4, 4.1, 4.8 -> 2, 2.5, 3.5, 4, 5 capped at 4.5
+    expect(panelSizes(2.4)).toEqual([0, 2]); // 2, 2.1, 2.2, 2.3, 2.4 -> 2, 2, 2, 2.5, 2.5 capped at 2
+    expect(panelSizes(5.9)).toEqual([0, 2, 3, 4, 5, 5.5]); // 2, 2.975, 3.95, 4.925, 5.9 -> 2, 3, 4, 5, 6 capped at 5.5
+  });
   it('never exceeds a small roof', () => {
     expect(panelSizes(1.5)).toEqual([0, 1.5]);
     expect(panelSizes(1.9)).toEqual([0, 1.5]); // floored to 0.5
@@ -200,6 +206,15 @@ describe('runSolarModel', () => {
     expect(m.freeSwitch.todayCostPence).toBeNull();
     expect(m.freeSwitch.savingVsTodayPence).toBeNull();
     expect(m.grid.flexible).toBe('unavailable');
+  });
+  it('prices Today on a current tariff that is not one of the four', () => {
+    const fixed = buildTariff({ id: 'fixed', label: 'Fixed', importPrices: flat48(30), exportPrices: flat48(5), standingPence: 50 });
+    const m = runSolarModel({ ...base, currentTariffId: 'fixed', currentTariff: fixed, tariffs: mkTariffs(), quotes: [] });
+    // 0/0 on fixed: house 0.3*48*365*30 + car 364*30 + standing 50*365 (hand-check via the same engine)
+    const expected = Math.round((0.3 * 48 * 365 + 7 * 52) * 30 + 50 * 365);
+    expect(m.freeSwitch.todayCostPence).toBe(expected);
+    expect(m.freeSwitch.savingVsTodayPence).toBe(expected - m.freeSwitch.costPence);
+    expect(m.grid.fixed).toBeUndefined();
   });
   it('breaks reference ties in favour of the current tariff', () => {
     const t = mkTariffs();

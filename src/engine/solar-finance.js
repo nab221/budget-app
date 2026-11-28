@@ -23,8 +23,9 @@ export function panelSizes(maxKwp) {
     const s = Math.floor(maxKwp * 2) / 2;
     return s > 0 ? [0, s] : [0];
   }
+  const cap = Math.floor(maxKwp * 2) / 2; // rounding must never exceed the roof
   const sizes = new Set();
-  for (let i = 0; i < 5; i++) sizes.add(halfUp(2 + (i * (maxKwp - 2)) / 4));
+  for (let i = 0; i < 5; i++) sizes.add(Math.min(cap, halfUp(2 + (i * (maxKwp - 2)) / 4)));
   return [0, ...[...sizes].filter((s) => s > 0)];
 }
 
@@ -65,9 +66,15 @@ export function financials({ costPence, replacementPence: replacement, annualSav
 
 const REFERENCE_ORDER = ['flexible', 'go', 'iog'];
 
-/** Run the whole grid + quotes model — see the plan's SolarModel shape. */
+/**
+ * Run the whole grid + quotes model — see the plan's SolarModel shape.
+ * `currentTariff` (optional Tariff|null): the account's current agreement when it
+ * isn't one of the four in `tariffs` (e.g. a fixed tariff). If given and not
+ * needsHardware it is used for the "Today" cost (0/0); otherwise Today uses
+ * `tariffs[currentTariffId]`. It never takes part in the reference choice.
+ */
 export function runSolarModel({
-  slots, solar, tariffs, currentTariffId, maxKwp, batterySizes = BATTERY_SIZES, carHomeDays, savingsRatePct, quotes = [],
+  slots, solar, tariffs, currentTariffId, currentTariff = null, maxKwp, batterySizes = BATTERY_SIZES, carHomeDays, savingsRatePct, quotes = [],
 }) {
   const sizes = panelSizes(maxKwp);
   const cache = new Map();
@@ -103,7 +110,9 @@ export function runSolarModel({
     }
   }
   if (freeSwitch) {
-    const cur = REFERENCE_ORDER.includes(currentTariffId) ? avail(currentTariffId) : null;
+    const cur = currentTariff && !currentTariff.needsHardware
+      ? currentTariff
+      : REFERENCE_ORDER.includes(currentTariffId) ? avail(currentTariffId) : null;
     freeSwitch.todayCostPence = cur ? sim(cur, 0, 0).costPence : null;
     freeSwitch.savingVsTodayPence = cur ? freeSwitch.todayCostPence - freeSwitch.costPence : null;
   }
