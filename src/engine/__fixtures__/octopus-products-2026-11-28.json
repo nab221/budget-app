@@ -1,0 +1,240 @@
+[
+ {
+  "code": "AGILE-24-10-01",
+  "display_name": "Agile Octopus",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2024-10-01T00:00:00+01:00"
+ },
+ {
+  "code": "AGILE-OUTGOING-19-05-13",
+  "display_name": "Agile Outgoing Octopus",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2018-01-01T00:00:00Z"
+ },
+ {
+  "code": "COSY-22-12-08",
+  "display_name": "Cosy Octopus",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2022-12-13T00:00:00Z"
+ },
+ {
+  "code": "COSY-FIX-12M-26-10-30",
+  "display_name": "Cosy Octopus 12M Fixed",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-10-30T00:00:00Z"
+ },
+ {
+  "code": "FLUX-EXPORT-23-02-14",
+  "display_name": "Octopus Flux Export",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2023-02-14T00:00:00Z"
+ },
+ {
+  "code": "FLUX-IMPORT-23-02-14",
+  "display_name": "Octopus Flux Import",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2023-02-14T00:00:00Z"
+ },
+ {
+  "code": "GO-FIX-12M-26-10-30",
+  "display_name": "Octopus Go 12M Fixed",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-10-30T00:00:00Z"
+ },
+ {
+  "code": "GO-VAR-22-10-14",
+  "display_name": "Octopus Go",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2022-10-14T00:00:00+01:00"
+ },
+ {
+  "code": "INTELLI-FLUX-IMPORT-23-07-14",
+  "display_name": "Intelligent Octopus Flux Import",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2023-07-13T00:00:00+01:00"
+ },
+ {
+  "code": "IOG-SMB-FIX-12M-26-11-11",
+  "display_name": "Intelligent Octopus Go 12M Fixed",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-11T00:00:00Z"
+ },
+ {
+  "code": "IOG-SMB-FIX-OEV-12M-26-11-11",
+  "display_name": "Intelligent Octopus Go 12M Fixed - EV Saver",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-11T00:00:00Z"
+ },
+ {
+  "code": "IOG-SMB-VAR-26-10-29",
+  "display_name": "Intelligent Octopus Go Max",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-10-29T00:00:00Z"
+ },
+ {
+  "code": "IOG-SMB-VAR-26-11-04",
+  "display_name": "Intelligent Octopus Go",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-05T00:00:00Z"
+ },
+ {
+  "code": "OE-FIX-12M-26-11-27",
+  "display_name": "Octopus 12M Fixed",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-27T00:00:00Z"
+ },
+ {
+  "code": "OE-FIX-18M-26-11-27",
+  "display_name": "Octopus 18M Fixed",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-27T00:00:00Z"
+ },
+ {
+  "code": "OUTGOING-PRIME-FIX-12M-26-06-23",
+  "display_name": "Prime Outgoing Octopus 12M Fixed",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2026-06-23T00:00:00+01:00"
+ },
+ {
+  "code": "OUTGOING-SEG-FIX-12M-20-07-07",
+  "display_name": "Octopus Outgoing Smart Export Guarantee",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2020-07-14T00:00:00+01:00"
+ },
+ {
+  "code": "OUTGOING-SEG-FIX-12M-26-10-21",
+  "display_name": "Octopus Outgoing Smart Export Guarantee",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2026-10-23T00:00:00+01:00"
+ },
+ {
+  "code": "OUTGOING-VAR-24-10-26",
+  "display_name": "Outgoing Octopus",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2024-10-28T00:00:00Z"
+ },
+ {
+  "code": "POWER-PACK-24-02-15",
+  "display_name": "Octopus Power Pack",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2024-02-15T11:00:00Z"
+ },
+ {
+  "code": "PREPAY-TWIN2-VAR-25-07-01",
+  "display_name": "Octopus Twin 2 rate Key and Card",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2025-07-01T00:00:00+01:00"
+ },
+ {
+  "code": "PREPAY-TWIN3-VAR-25-07-01",
+  "display_name": "Octopus Twin 3 rate Key and Card",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2025-07-01T00:00:00+01:00"
+ },
+ {
+  "code": "PREPAY-VAR-18-09-21",
+  "display_name": "Octopus Key and Card",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2018-10-10T00:00:00+01:00"
+ },
+ {
+  "code": "SMART-PREPAY-FIX-12M-26-11-27",
+  "display_name": "Octopus 12M Fixed Smart Pay as You Go",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-27T00:00:00Z"
+ },
+ {
+  "code": "SMART-PREPAY-FIX-18M-26-11-27",
+  "display_name": "Octopus 18M Fixed Smart Pay as You Go",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2026-11-27T00:00:00Z"
+ },
+ {
+  "code": "SMART-PREPAY-VAR-22-10-22",
+  "display_name": "Flexible Octopus Smart Pay as You Go",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2022-10-22T00:00:00+01:00"
+ },
+ {
+  "code": "SNUG-24-11-07",
+  "display_name": "Snug Octopus",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2024-11-07T00:00:00Z"
+ },
+ {
+  "code": "VAR-22-11-01",
+  "display_name": "Flexible Octopus",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2023-03-28T10:35:00+01:00"
+ },
+ {
+  "code": "ZERO-EXPORT-120M-22-05-01",
+  "display_name": "Octopus Zero Export",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2022-05-01T00:00:00+01:00"
+ },
+ {
+  "code": "ZERO-EXPORT-60M-22-05-01",
+  "display_name": "Octopus Zero Export",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2022-05-01T00:00:00+01:00"
+ },
+ {
+  "code": "ZERO-EXPORT-60M-25-01-01",
+  "display_name": "Octopus Zero Bills (Upgrade) Export",
+  "direction": "EXPORT",
+  "is_business": false,
+  "available_from": "2025-01-01T00:00:00Z"
+ },
+ {
+  "code": "ZERO-IMPORT-120M-22-05-01",
+  "display_name": "Octopus Zero Import",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2022-05-01T00:00:00+01:00"
+ },
+ {
+  "code": "ZERO-IMPORT-60M-22-05-01",
+  "display_name": "Octopus Zero Import",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2022-05-01T00:00:00+01:00"
+ },
+ {
+  "code": "ZERO-IMPORT-60M-25-01-01",
+  "display_name": "Octopus Zero Bills (Upgrade) Import",
+  "direction": "IMPORT",
+  "is_business": false,
+  "available_from": "2025-01-01T00:00:00Z"
+ }
+]

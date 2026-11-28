@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SOLAR_CONSTANTS, londonSlotOfDay, prepareLoad, splitCar } from './solar.js';
+import { SOLAR_CONSTANTS, FACING_AZIMUTH, londonSlotOfDay, prepareLoad, splitCar, solarPerKwp } from './solar.js';
 import { addDays, londonDay } from './energy.js';
 
 /** A reading for every half-hour of the London days [from, to), via prepareLoad's own grid. */
@@ -131,5 +131,31 @@ describe('splitCar', () => {
     );
     const r = splitCar(slots);
     expect(r.slots.find((x) => x.car > 0).house).toBeCloseTo(0.3, 10);
+  });
+});
+
+describe('FACING_AZIMUTH', () => {
+  it('maps facings to Open-Meteo azimuths (south = 0)', () => {
+    expect(FACING_AZIMUTH).toEqual({ S: 0, SE: -45, SW: 45, E: -90, W: 90 });
+  });
+});
+
+describe('solarPerKwp', () => {
+  const slotAt = (start) => ({ start });
+  it('feeds the two slots of the preceding hour (preceding-hour mean)', () => {
+    const slots = ['2026-06-01T11:30:00.000Z', '2026-06-01T12:00:00.000Z', '2026-06-01T12:30:00.000Z', '2026-06-01T13:00:00.000Z'].map(slotAt);
+    const out = solarPerKwp({ time: ['2026-06-01T13:00'], gti: [600] }, slots);
+    expect(out).toBeInstanceOf(Float64Array);
+    expect(out.length).toBe(4);
+    expect(out[0]).toBe(0);
+    expect(out[1]).toBeCloseTo(0.255, 10);
+    expect(out[2]).toBeCloseTo(0.255, 10);
+    expect(out[3]).toBe(0);
+  });
+  it('treats null gti as 0 and never yields NaN', () => {
+    const slots = ['2026-06-01T12:00:00.000Z', '2026-06-01T12:30:00.000Z'].map(slotAt);
+    const out = solarPerKwp({ time: ['2026-06-01T13:00'], gti: [null] }, slots);
+    expect(Array.from(out)).toEqual([0, 0]);
+    expect(out.some(Number.isNaN)).toBe(false);
   });
 });

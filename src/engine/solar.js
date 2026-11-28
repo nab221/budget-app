@@ -125,3 +125,28 @@ export function splitCar(slots) {
   });
   return { slots: out, carKWh };
 }
+
+/** Panel facing → Open-Meteo azimuth (degrees from south, east negative). */
+export const FACING_AZIMUTH = { S: 0, SE: -45, SW: 45, E: -90, W: 90 };
+
+/**
+ * kWh per kWp for each slot, aligned index-for-index with `slots`.
+ * Open-Meteo radiation at hour T (timezone=GMT) is the mean of the preceding
+ * hour [T-1h, T), so it feeds the slots starting at T-1h and T-30m:
+ * kWh = gti/1000 × performance ratio × 0.5 h. Missing hours / null gti → 0.
+ */
+export function solarPerKwp(hourly, slots) {
+  const byStart = new Map();
+  hourly.time.forEach((t, i) => {
+    const gti = hourly.gti[i];
+    const kwh = gti == null || Number.isNaN(gti) ? 0 : (gti / 1000) * SOLAR_CONSTANTS.performanceRatio * 0.5;
+    const end = Date.parse(`${t}:00Z`);
+    byStart.set(end - 2 * HALF_HOUR_MS, kwh);
+    byStart.set(end - HALF_HOUR_MS, kwh);
+  });
+  const out = new Float64Array(slots.length);
+  slots.forEach((s, i) => {
+    out[i] = byStart.get(Date.parse(s.start)) ?? 0;
+  });
+  return out;
+}
