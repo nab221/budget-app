@@ -2,7 +2,8 @@
  * Test-only fake of the Octopus API for the Energy hook and screen tests.
  * Generates half-hourly readings for whatever range is asked for: electricity
  * 0.5 kWh a slot (0.4 before 2026), gas 0.1 m³ a slot, on Flexible Octopus
- * with flat rates. `delays` maps a URL substring to a response delay (ms).
+ * with flat rates. `delays` maps a URL substring to a response delay (ms);
+ * `gapDays` lists UTC dates (`yyyy-MM-dd`) with no readings for either fuel.
  */
 import { vi } from 'vitest';
 
@@ -26,15 +27,16 @@ export const ACCOUNT = {
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 const page = (results) => json({ count: results.length, next: null, previous: null, results });
 
-function readings(from, to, perSlot) {
+function readings(from, to, perSlot, gapDays = []) {
   const out = [];
   for (let t = Date.parse(from); t < Date.parse(to); t += 1800000) {
+    if (gapDays.includes(new Date(t).toISOString().slice(0, 10))) continue;
     out.push({ consumption: perSlot(t), interval_start: new Date(t).toISOString() });
   }
   return out;
 }
 
-export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {} } = {}) {
+export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {}, gapDays = [] } = {}) {
   return vi.fn(async (url, init) => {
     const delay = Object.entries(delays).find(([k]) => url.includes(k))?.[1];
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -48,9 +50,9 @@ export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus
     const from = q.get('period_from');
     const to = q.get('period_to');
     if (url.includes('/electricity-meter-points/')) {
-      return page(readings(from, to, (t) => (t < Date.parse('2026-01-01T00:00:00Z') ? 0.4 : 0.5)));
+      return page(readings(from, to, (t) => (t < Date.parse('2026-01-01T00:00:00Z') ? 0.4 : 0.5), gapDays));
     }
-    if (url.includes('/gas-meter-points/')) return page(readings(from, to, () => 0.1));
+    if (url.includes('/gas-meter-points/')) return page(readings(from, to, () => 0.1, gapDays));
     const gas = url.includes('/gas-tariffs/');
     const value = url.includes('standing-charges')
       ? (gas ? RATES.gasStanding : RATES.elecStanding)

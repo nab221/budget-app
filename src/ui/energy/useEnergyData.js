@@ -88,9 +88,11 @@ function computeDirectDebit(ddFuelData, { last12, nowIso, ddBill, balance }) {
   const fuels = [];
   let last12CostPence = 0;
   for (const data of Object.values(ddFuelData)) {
-    const days = costDays(data, last12.from, last12.to);
-    last12CostPence += summarise(days).totalPence;
-    fuels.push({ months: gapFilledMonths(days), prices: currentPrices(data, nowIso) });
+    // Gap days filled with the month's daily average (design §4), the same
+    // history the suggestion is projected from.
+    const months = gapFilledMonths(costDays(data, last12.from, last12.to));
+    last12CostPence += months.reduce((a, m) => a + m.energyPence + m.standingPence, 0);
+    fuels.push({ months, prices: currentPrices(data, nowIso) });
   }
   const balancePence = balance.ok ? normaliseBalance(balance.value) : null;
   return {

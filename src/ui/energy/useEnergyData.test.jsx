@@ -94,6 +94,22 @@ describe('useEnergyData', () => {
     expect(result.current.status).toBe('ready');
   });
 
+  it('fills missing days in the last-12-months cost with the month\'s daily average', async () => {
+    await configure();
+    const load = async (gapDays) => {
+      clearEnergyCache();
+      globalThis.fetch = fakeOctopus({ gapDays });
+      const { result, unmount } = renderHook(() => useEnergyData({ period: 'month', anchor: '2026-10', now: NOW }));
+      await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 5000 });
+      const cost = result.current.dd.last12CostPence;
+      unmount();
+      return cost;
+    };
+    const complete = await load([]);
+    // Usage is flat, so three filled January days cost the same as real ones.
+    expect(await load(['2026-01-14', '2026-01-15', '2026-01-16'])).toBe(complete);
+  });
+
   it('does not refetch a period it has already loaded', async () => {
     await configure();
     const fetch = fakeOctopus();
