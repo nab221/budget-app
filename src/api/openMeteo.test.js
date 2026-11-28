@@ -76,9 +76,38 @@ describe('openMeteo getHourly', () => {
   });
 });
 
+describe('openMeteo getDailyTemperature', () => {
+  const daily = { latitude: 52.5, longitude: -1.9, startDate: '2025-01-01', endDate: '2025-01-02' };
+
+  it('requests London-day mean temperatures and parses them', async () => {
+    const fetch = vi.fn(async () => json({ daily: { time: ['2025-01-01', '2025-01-02'], temperature_2m_mean: [3.1, null] } }));
+    const out = await createOpenMeteoClient({ fetch }).getDailyTemperature(daily);
+    expect(out).toEqual({ time: ['2025-01-01', '2025-01-02'], meanC: [3.1, null] });
+    const q = new URL(fetch.mock.calls[0][0]).searchParams;
+    expect(q.get('daily')).toBe('temperature_2m_mean');
+    expect(q.get('timezone')).toBe('Europe/London');
+    expect(q.get('start_date')).toBe('2025-01-01');
+    expect(q.get('end_date')).toBe('2025-01-02');
+    expect(q.get('hourly')).toBeNull();
+  });
+
+  it('names temperature in its errors', async () => {
+    for (const fetch of [
+      vi.fn(async () => { throw new TypeError('offline'); }),
+      vi.fn(async () => json({}, 500)),
+      vi.fn(async () => json({ daily: { time: ['2025-01-01'], temperature_2m_mean: [] } })),
+    ]) {
+      const err = await createOpenMeteoClient({ fetch }).getDailyTemperature(daily).catch((e) => e);
+      expect(err).toBeInstanceOf(OpenMeteoError);
+      expect(openMeteoErrorMessage(err)).toBe("Couldn't fetch temperature data");
+    }
+  });
+});
+
 describe('openMeteoErrorMessage', () => {
-  it('is one plain message', () => {
+  it('is one plain message per subject', () => {
     expect(openMeteoErrorMessage(new OpenMeteoError('network'))).toBe("Couldn't fetch sunlight data");
     expect(openMeteoErrorMessage(new OpenMeteoError('http'))).toBe("Couldn't fetch sunlight data");
+    expect(openMeteoErrorMessage(new OpenMeteoError('http', 'x', 'temperature'))).toBe("Couldn't fetch temperature data");
   });
 });

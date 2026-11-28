@@ -8,12 +8,14 @@ import DirectDebitPanel from './energy/DirectDebitPanel.jsx';
 import FuelCards from './energy/FuelCards.jsx';
 import CostChart from './energy/CostChart.jsx';
 import SolarView from './energy/SolarView.jsx';
+import HeatingView from './energy/HeatingView.jsx';
 import RefreshControl from './energy/RefreshControl.jsx';
 import { periodLabel } from './energy/format.js';
 
 const VIEWS = [
   { value: 'usage', label: 'Usage' },
   { value: 'solar', label: 'Solar' },
+  { value: 'heating', label: 'Heating' },
 ];
 
 const PERIODS = [
@@ -33,7 +35,7 @@ export default function Energy({ onNavigate, now }) {
   const [period, setPeriod] = useState('month');
   const [anchor, setAnchor] = useState(today.slice(0, 7));
   const [view, setView] = useState('usage');
-  const [solarSlot, setSolarSlot] = useState(null);
+  const [viewSlot, setViewSlot] = useState(null);
   const data = useEnergyData({ period, anchor, now });
 
   const changePeriod = (next) => {
@@ -77,8 +79,8 @@ export default function Energy({ onNavigate, now }) {
                 <RefreshControl updatedAt={data.updatedAt} onRefresh={data.refresh} />
               </>
             )}
-            {/* The Solar view portals its own refresh control (its data) into this slot. */}
-            {view === 'solar' && <span ref={setSolarSlot} className="energy__head-slot" />}
+            {/* The Solar and Heating views portal their own refresh control into this slot. */}
+            {(view === 'solar' || view === 'heating') && <span ref={setViewSlot} className="energy__head-slot" />}
           </div>
         )}
       </header>
@@ -91,7 +93,8 @@ export default function Energy({ onNavigate, now }) {
         </EmptyState>
       )}
 
-      {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} headerSlot={solarSlot} />}
+      {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} headerSlot={viewSlot} />}
+      {data.status !== 'unconfigured' && view === 'heating' && <HeatingView now={now} onNavigate={onNavigate} headerSlot={viewSlot} />}
 
       {view === 'usage' && data.status === 'error' && (
         <div className="panel">

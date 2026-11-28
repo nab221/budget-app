@@ -183,5 +183,10 @@ export function createOctopusClient({ accountNumber, apiKey, fetch }) {
   const getTariffRates = (tariffCode, kind, fromIso, toIso, signal) =>
     getRates('electricity', tariffCode, kind, fromIso, toIso, signal);
 
-  return { getAccount, getFuelData, getBalanceRaw, getProducts, getProductDetail, getTariffRates };
+  /** Readings only (no rates) for one fuel over [fromIso, toIso) — the Heating view's need. */
+  function getConsumption(fuel, meterPoint, fromIso, toIso, { gasUnits }, signal) {
+    return getReadings(fuel, meterPoint, fromIso, toIso, gasUnits, signal);
+  }
+
+  return { getAccount, getFuelData, getConsumption, getBalanceRaw, getProducts, getProductDetail, getTariffRates };
 }

@@ -14,6 +14,9 @@
  * unit rates or standing charges — only its product detail (IOG_DETAIL), which
  * `noIogDetail` turns into a 404. `statuses` maps a URL substring to an HTTP
  * error status served instead of the normal response.
+ *
+ * Heating: `gasPerSlot(tMs)` overrides the gas m³ per half-hour; `noGas` serves
+ * an account without a gas meter.
  */
 import { vi } from 'vitest';
 import { londonSlotOfDay } from '../../engine/solar.js';
@@ -100,7 +103,7 @@ function accountWith(elecTariffCode) {
 export function fakeOctopus({
   accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {}, gapDays = [], readingsUntil = null,
   gasReadingsUntil = null, noUnitRates = false, elecTariffCode = null, readingsFrom = null, noIogDetail = false,
-  statuses = {},
+  statuses = {}, gasPerSlot = () => 0.1, noGas = false,
 } = {}) {
   return vi.fn(async (url, init) => {
     const delay = Object.entries(delays).find(([k]) => url.includes(k))?.[1];
@@ -112,7 +115,11 @@ export function fakeOctopus({
       if (init.body.includes('obtainKrakenToken')) return json({ data: { obtainKrakenToken: { token: 'tok' } } });
       return json({ data: { account: { balance } } });
     }
-    if (url.includes('/accounts/')) return json(accountStatus === 200 ? accountWith(elecTariffCode) : {}, accountStatus);
+    if (url.includes('/accounts/')) {
+      if (accountStatus !== 200) return json({}, accountStatus);
+      const account = accountWith(elecTariffCode);
+      return json(noGas ? { properties: [{ ...account.properties[0], gas_meter_points: [] }] } : account);
+    }
     const { pathname, searchParams: q } = new URL(url);
     if (pathname === '/v1/products/') return page(PRODUCTS);
     const detail = /^\/v1\/products\/([^/]+)\/$/.exec(pathname);
@@ -125,7 +132,7 @@ export function fakeOctopus({
     if (url.includes('/electricity-meter-points/')) {
       return page(readings(from, to, (t) => (t < Date.parse('2026-01-01T00:00:00Z') ? 0.4 : 0.5), gapDays, readingsUntil, readingsFrom));
     }
-    if (url.includes('/gas-meter-points/')) return page(readings(from, to, () => 0.1, gapDays, gasReadingsUntil ?? readingsUntil));
+    if (url.includes('/gas-meter-points/')) return page(readings(from, to, gasPerSlot, gapDays, gasReadingsUntil ?? readingsUntil));
     if (noUnitRates && url.includes('standard-unit-rates')) return page([]);
     const product = /\/products\/([^/]+)\/electricity-tariffs\//.exec(pathname)?.[1];
     if (product === IOG_DETAIL.code) return page([]);
