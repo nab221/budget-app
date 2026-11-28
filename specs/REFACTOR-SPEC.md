@@ -6,6 +6,17 @@ historical reference only — none of their requirements carry over unless resta
 
 ---
 
+## ⚠ Amendment 2026-11-28 (o) — Energy insights
+
+The Energy switch becomes **Usage | Insights | Solar | Heating**. Full design:
+`specs/2026-11-28-energy-insights-design.md`. The Insights view shows, from the readings
+and prices the Usage view already fetches (plus daily temperature when a location is
+saved): this month so far against last year; where the last 12 months' money went
+(always-on, car, other electricity, heating, hot water and cooking, standing charges);
+always-on electricity in watts and £/yr; car charging per month and its average p/kWh;
+and unusual days in the last 90 (electricity against the same weekday, gas against the
+weather). Rules with stated thresholds; nothing persisted; no dashboard cards.
+
 ## ⚠ Amendment 2026-11-28 (n) — Heating analysis
 
 The owner asked to compare gas use with the local temperature to judge the boiler. The

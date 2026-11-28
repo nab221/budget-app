@@ -9,11 +9,13 @@ import FuelCards from './energy/FuelCards.jsx';
 import CostChart from './energy/CostChart.jsx';
 import SolarView from './energy/SolarView.jsx';
 import HeatingView from './energy/HeatingView.jsx';
+import InsightsView from './energy/InsightsView.jsx';
 import RefreshControl from './energy/RefreshControl.jsx';
 import { periodLabel } from './energy/format.js';
 
 const VIEWS = [
   { value: 'usage', label: 'Usage' },
+  { value: 'insights', label: 'Insights' },
   { value: 'solar', label: 'Solar' },
   { value: 'heating', label: 'Heating' },
 ];
@@ -79,8 +81,8 @@ export default function Energy({ onNavigate, now }) {
                 <RefreshControl updatedAt={data.updatedAt} onRefresh={data.refresh} />
               </>
             )}
-            {/* The Solar and Heating views portal their own refresh control into this slot. */}
-            {(view === 'solar' || view === 'heating') && <span ref={setViewSlot} className="energy__head-slot" />}
+            {/* The other views portal their own refresh control into this slot. */}
+            {view !== 'usage' && <span ref={setViewSlot} className="energy__head-slot" />}
           </div>
         )}
       </header>
@@ -94,6 +96,7 @@ export default function Energy({ onNavigate, now }) {
       )}
 
       {data.status !== 'unconfigured' && view === 'solar' && <SolarView now={now} onNavigate={onNavigate} headerSlot={viewSlot} />}
+      {data.status !== 'unconfigured' && view === 'insights' && <InsightsView now={now} onNavigate={onNavigate} headerSlot={viewSlot} />}
       {data.status !== 'unconfigured' && view === 'heating' && <HeatingView now={now} onNavigate={onNavigate} headerSlot={viewSlot} />}
 
       {view === 'usage' && data.status === 'error' && (

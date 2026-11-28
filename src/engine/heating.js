@@ -117,8 +117,26 @@ export function heatingRanges(today, historyYears = 10) {
   return { current, previous, history };
 }
 
-function analyseYear(range, gasDays, tempByDay, typicalHdd) {
+/**
+ * A year's signature with the data gates (design §4): `points` are
+ * `{ day, tempC, kWh }`. `fit` null with `reason` 'coverage' (too few days of
+ * some kind) or 'no-pattern' (gas doesn't rise with cold). Shared with the
+ * Insights view.
+ */
+export function fitYear(points) {
   const { minDays, minColdDays, coldC, minWarmDays, warmC } = HEATING_CONSTANTS;
+  const coldDays = points.filter((p) => p.tempC < coldC).length;
+  const warmDays = points.filter((p) => p.tempC >= warmC).length;
+  const base = { days: points.length, coldDays, warmDays, points };
+  if (points.length < minDays || coldDays < minColdDays || warmDays < minWarmDays) {
+    return { ...base, fit: null, reason: 'coverage' };
+  }
+  const fit = fitSignature(points, { minAbove: minWarmDays });
+  return fit ? { ...base, fit, reason: null } : { ...base, fit: null, reason: 'no-pattern' };
+}
+
+/** Gas days in `range` joined to their temperature: `{ day, tempC, kWh }[]`. */
+export function gasPoints(gasDays, tempByDay, range) {
   const points = [];
   for (const g of gasDays) {
     if (!inRange(g.day, range)) continue;
@@ -126,20 +144,20 @@ function analyseYear(range, gasDays, tempByDay, typicalHdd) {
     if (tempC == null) continue;
     points.push({ day: g.day, tempC, kWh: g.kWh });
   }
-  const coldDays = points.filter((p) => p.tempC < coldC).length;
-  const warmDays = points.filter((p) => p.tempC >= warmC).length;
-  const base = { range, days: points.length, coldDays, warmDays, points };
-  if (points.length < minDays || coldDays < minColdDays || warmDays < minWarmDays) {
-    return { ...base, fit: null, reason: 'coverage' };
-  }
-  const fit = fitSignature(points, { minAbove: minWarmDays });
-  if (!fit) return { ...base, fit: null, reason: 'no-pattern' };
+  return points;
+}
+
+/** The fitted gas for a day at `tempC`. */
+export const predictGas = (fit, tempC) => fit.baseKWhPerDay + fit.kWhPerDegreeDay * hdd(fit.balanceC, tempC);
+
+function analyseYear(range, gasDays, tempByDay, typicalHdd) {
+  const year = { range, ...fitYear(gasPoints(gasDays, tempByDay, range)) };
+  if (!year.fit) return year;
+  const { fit, points } = year;
   const gasKWh = points.reduce((s, p) => s + p.kWh, 0);
   const hddYear = typicalHdd(fit.balanceC);
   return {
-    ...base,
-    fit,
-    reason: null,
+    ...year,
     gasKWh,
     baseShare: gasKWh > 0 ? Math.min(1, (fit.baseKWhPerDay * points.length) / gasKWh) : 0,
     typicalHdd: hddYear,

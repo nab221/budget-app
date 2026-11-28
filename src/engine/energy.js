@@ -154,7 +154,7 @@ export function rateAt(rates, isoInstant) {
  * by start and binary-searched (Agile publishes one rate per half-hour, so a
  * linear scan per slot is quadratic over a year).
  */
-function rateLookup(rates) {
+export function rateLookup(rates) {
   const sorted = rates
     .map((r) => ({ from: Date.parse(r.from), to: r.to == null ? Infinity : Date.parse(r.to), value: r.value }))
     .sort((a, b) => a.from - b.from);
