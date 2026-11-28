@@ -2078,10 +2078,12 @@ body.privacy .chart:hover {
   align-items: center;
   gap: 0.35rem 1rem;
 }
-.energy__solar-lines p {
+.energy__solar-lines p,
+.energy__lines p {
   margin: 0 0 0.5rem;
 }
-.energy__solar-lines p:last-child {
+.energy__solar-lines p:last-child,
+.energy__lines p:last-child {
   margin-bottom: 0;
 }
 .energy__best {

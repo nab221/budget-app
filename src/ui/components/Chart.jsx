@@ -5,6 +5,7 @@ import {
   BarElement,
   LineController,
   LineElement,
+  ScatterController,
   PointElement,
   CategoryScale,
   LinearScale,
@@ -13,13 +14,14 @@ import {
   Filler,
 } from 'chart.js';
 
-// Register only what the dashboard uses (bar + line) — keeps the bundle lean
+// Register only what the app uses (bar, line, scatter) — keeps the bundle lean
 // vs 'chart.js/auto'.
 ChartJS.register(
   BarController,
   BarElement,
   LineController,
   LineElement,
+  ScatterController,
   PointElement,
   CategoryScale,
   LinearScale,

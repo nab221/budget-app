@@ -6,6 +6,23 @@ historical reference only — none of their requirements carry over unless resta
 
 ---
 
+## ⚠ Amendment 2026-11-28 (n) — Heating analysis
+
+The owner asked to compare gas use with the local temperature to judge the boiler. The
+Energy tab switch becomes **Usage | Solar | Heating**. Full design:
+`specs/2026-11-28-heating-analysis-design.md`. In brief:
+
+- **What it shows.** From 24 complete months of half-hourly gas readings and daily mean
+  temperatures (Open-Meteo, 10 years back), a change-point fit of daily gas against
+  temperature gives the baseline (hot water and cooking), gas per degree-day, the outdoor
+  temperature the heating comes on below, the heat loss in W/°C, a weather-adjusted
+  comparison of the last two years, and a heat-pump size and typical-year electricity use.
+- **Stated limits.** Boiler efficiency itself can't be measured from these data; figures
+  that need it assume 85%. Heat-pump sizing uses 21 °C indoors and −3 °C outdoors and is
+  no substitute for an installer's survey. kWh only, no £.
+- **Persistence.** Only the location, which is the Solar plan's latitude/longitude (the
+  Heating view can set it). Everything else is computed at read time.
+
 ## ⚠ Amendment 2026-11-28 (m) — Solar & battery sizing
 
 The owner is considering solar panels and a home battery and wants to know **what size is
