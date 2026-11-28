@@ -2009,3 +2009,8 @@ body.privacy .chart:hover {
   opacity: 0.6;
   transition: opacity 0.15s;
 }
+.stat .linkbtn {
+  padding: 0;
+  text-align: left;
+  font-size: 0.9rem;
+}

@@ -31,7 +31,7 @@ async function loadSection() {
  * it, so the owner can confirm the credit/debt sign against the Octopus app.
  */
 export default function EnergySettings() {
-  const { data, loading } = useLiveData(loadSection, []);
+  const { data } = useLiveData(loadSection, []);
   const [account, setAccount] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -43,7 +43,9 @@ export default function EnergySettings() {
     setApiKey(data.config.apiKey ?? '');
   }, [data?.config.accountNumber, data?.config.apiKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loading || !data) {
+  // Only the first load shows "Loading…": re-reads after each save keep the
+  // section mounted, so focus and an in-flight click aren't lost.
+  if (!data) {
     return <section className="settings-group"><h3>Energy</h3><p className="muted">Loading…</p></section>;
   }
 

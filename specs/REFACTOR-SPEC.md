@@ -6,6 +6,42 @@ historical reference only — none of their requirements carry over unless resta
 
 ---
 
+## ⚠ Amendment 2026-11-28 (l) — Energy tab: Octopus usage, cost and Direct Debit check
+
+The owner is an Octopus Energy customer with electricity and gas smart meters and wants to
+see **how much energy they use and what it costs**, and whether their Direct Debit is set
+right. A new top-level **Energy** tab, after Pension. Full design and owner decisions:
+`specs/2026-11-28-energy-tab-design.md`. In brief:
+
+- **Live fetch, nothing stored.** The app calls the Octopus API directly from the browser
+  (CORS verified): account → meter points and agreements, half-hourly consumption,
+  published tariff rates (Direct Debit, inc VAT), and the account balance (GraphQL). A
+  read-only pull from the owner's own supplier is **not "cloud sync"** under §8 — no data
+  leaves the Mac except the requests themselves, and nothing is persisted from them.
+  Responses are cached in memory for the session only.
+- **Engine** `src/engine/energy.js` (pure, pence, tested): cost per London day per fuel =
+  Σ slot kWh × the rate in force at that moment + the day's standing charge, rounded per
+  day; gas `kWh = m³ × 1.02264 × 39.5 ÷ 3.6`; month/year totals with coverage; change vs
+  the same period last year (truncated like-for-like while a period is in progress).
+- **Direct Debit check**: *you pay* = monthly equivalent of the linked Expenses bill;
+  *balance* from Octopus; *last 12 months* = the 12 complete calendar months at prices
+  actually paid; *suggested* = (last 12 months' kWh, gap days filled with the month's
+  daily average, × today's unit rate + 365 × today's standing charge − credit) ÷ 12,
+  rounded up to a pound, never below zero, withheld until 12 months of readings exist.
+- **Client** `src/api/octopus.js` (fetch injected). **Settings** keys (no schema change):
+  `octopusAccountNumber`, `octopusApiKey` (stored on this Mac; included in unencrypted
+  backups — the owner accepted this), `energyDirectDebitBillId`, `energyGasUnits`
+  (`m3` | `kWh`). Settings → Energy has a Test connection that shows tariffs and the
+  balance as interpreted, so the owner confirms the credit/debt sign.
+- **Accuracy**: electricity to the penny; gas within ~1% (fixed calorific value); days on
+  Intelligent Octopus Go are marked approximate (smart-charge pricing isn't published).
+- **Non-goals for this feature:** no tariff comparison, no forecasting beyond the DD
+  figure, no stored readings or offline mode, no export/solar, no Economy 7 (`E-2R`
+  days are treated as gaps), one property only, and nothing on this tab writes to the
+  rest of the budget.
+
+---
+
 ## ⚠ Amendment 2026-09-15 (k) — Pension tab: defined-benefit input amounts + carry-forward
 
 Both people are in career-average **defined-benefit** schemes (owner: NHS 2015; wife:

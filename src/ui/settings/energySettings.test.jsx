@@ -47,6 +47,17 @@ describe('EnergySettings', () => {
     await vi.waitFor(async () => expect(await settings.getOctopusAccountNumber()).toBe('A-1234ABCD'));
   });
 
+  it('stays mounted while a save re-reads settings (a click straight after typing still lands)', async () => {
+    render(<EnergySettings />);
+    const button = await screen.findByRole('button', { name: 'Test connection' });
+    const input = screen.getByLabelText('API key');
+    fireEvent.change(input, { target: { value: 'sk_test_key' } });
+    fireEvent.blur(input);
+    await vi.waitFor(async () => expect(await settings.getOctopusApiKey()).toBe('sk_test_key'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBe(button);
+  });
+
   it('warns that the key is included in backups', async () => {
     render(<EnergySettings />);
     expect(await screen.findByText(/included in JSON backups/)).toBeTruthy();

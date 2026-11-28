@@ -166,6 +166,24 @@ timezone gate.
   deliberately-junk PDF in the graceful-error test; expected, harmless.
 - **No uncaught page errors** were observed on any tab during the full session.
 
+## Energy tab (amendment 2026-11-28 (l))
+
+Automated: `src/engine/energy.test.js`, `src/api/octopus.test.js`,
+`src/ui/energy/*.test.jsx`, `src/ui/settings/energySettings.test.jsx` (also under
+`npm run test:tz`). Owner checks with the real Octopus account:
+
+- [ ] Settings → Energy: account number saves trimmed and upper-cased; API key saves; the
+      Direct Debit expense and gas units save.
+- [ ] Test connection lists the current tariffs (Flexible Octopus) for both fuels.
+- [ ] **Balance sign**: Test connection's "£X in credit / owed" matches the Octopus app.
+      If it's the wrong way round, flip `normaliseBalance` in `src/engine/energy.js` and
+      its test.
+- [ ] A recent complete month: electricity cost matches the Octopus app to the penny; gas
+      within ~1%. If gas is ~11× too low, switch gas units to kWh.
+- [ ] Month/Year switching and ‹ › navigation; › stops at the current period.
+- [ ] The suggested Direct Debit and the "more/less than you pay now" line look sensible.
+- [ ] Safari and Chrome.
+
 ## Manual verification still required (owner)
 
 1. **Card-statement PDF round-trip (Lloyds/MBNA/Amex)** — parse a genuine credit-card
