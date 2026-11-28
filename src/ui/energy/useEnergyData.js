@@ -113,7 +113,10 @@ export function useEnergyData({ period, anchor, now }) {
   const [tick, setTick] = useState(0);
   const [state, setState] = useState({ status: 'loading', error: null, view: null, dd: null, updatedAt: null });
   const runRef = useRef(0);
-  const nowMs = (now ?? new Date()).getTime();
+  // "Now" is captured once (and again on refresh), never per render: the effect
+  // depends on it, so a fresh Date each render would re-run it forever.
+  const [capturedNow, setCapturedNow] = useState(() => Date.now());
+  const nowMs = now ? now.getTime() : capturedNow;
 
   const configKey = config
     ? [config.configured, config.accountNumber, config.apiKey, config.gasUnits, config.ddBill?.id,
@@ -184,6 +187,10 @@ export function useEnergyData({ period, anchor, now }) {
     return () => { cancelled = true; };
   }, [configKey, period, anchor, tick, nowMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refresh = useMemo(() => () => { clearEnergyCache(); setTick((t) => t + 1); }, []);
+  const refresh = useMemo(() => () => {
+    clearEnergyCache();
+    setCapturedNow(Date.now());
+    setTick((t) => t + 1);
+  }, []);
   return { ...state, refresh };
 }

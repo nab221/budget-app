@@ -79,6 +79,21 @@ describe('useEnergyData', () => {
     expect(view.fuels.electricity.summary.dayCount).toBe(27);
   });
 
+  it('settles when no `now` is passed (production) instead of re-running forever', async () => {
+    await configure();
+    globalThis.fetch = fakeOctopus();
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useEnergyData({ period: 'month', anchor: '2026-10' });
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 5000 });
+    const settled = renders;
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+    expect(renders).toBe(settled);
+    expect(result.current.status).toBe('ready');
+  });
+
   it('does not refetch a period it has already loaded', async () => {
     await configure();
     const fetch = fakeOctopus();
