@@ -12,6 +12,12 @@ import {
   costDays,
   summarise,
   bucket,
+  last12MonthsRange,
+  gapFilledMonths,
+  currentPrices,
+  suggestDirectDebit,
+  monthlyDirectDebitPence,
+  normaliseBalance,
 } from './energy.js';
 
 describe('parseTariffCode', () => {
@@ -254,5 +260,131 @@ describe('costDays performance', () => {
     const days = costDays(data, '2025-11-01', '2026-12-01');
     expect(performance.now() - started).toBeLessThan(1000);
     expect(days[0].energyPence).toBe(Math.round(0.2 * [...Array(48).keys()].reduce((a, i) => a + 10 + i, 0)));
+  });
+});
+
+// ── Task 3: last 12 months and the suggested Direct Debit ──────────────────
+
+describe('last12MonthsRange', () => {
+  it('is the 12 calendar months before the current one', () => {
+    expect(last12MonthsRange('2026-11-28')).toEqual({ from: '2025-11-01', to: '2026-11-01' });
+    expect(last12MonthsRange('2026-01-01')).toEqual({ from: '2025-01-01', to: '2026-01-01' });
+  });
+});
+
+describe('gapFilledMonths', () => {
+  /** Nov 2026 with readings on the first 27 days: 10 kWh and 250p energy each. */
+  const nov = Array.from({ length: 30 }, (_, i) => {
+    const has = i < 27;
+    return {
+      day: `2026-11-${pad2(i + 1)}`,
+      kWh: has ? 10 : 0,
+      energyPence: has ? 250 : 0,
+      standingPence: 53,
+      totalPence: (has ? 250 : 0) + 53,
+      hasReadings: has,
+      approximate: false,
+      unsupported: false,
+    };
+  });
+
+  it('fills gap days with the month\'s daily average', () => {
+    expect(gapFilledMonths(nov)).toEqual([
+      { month: '2026-11', kWh: 300, energyPence: 7500, standingPence: 1590, missing: false },
+    ]);
+  });
+
+  it('marks a month with no readings as missing', () => {
+    const empty = nov.map((d) => ({ ...d, kWh: 0, energyPence: 0, hasReadings: false }));
+    expect(gapFilledMonths(empty)[0]).toMatchObject({ month: '2026-11', missing: true, kWh: 0 });
+  });
+});
+
+describe('currentPrices', () => {
+  it('uses the rate in force now on a flat tariff', () => {
+    const data = flat({ rate: 24.5, standing: 53.35 });
+    expect(currentPrices(data, '2026-11-28T10:00:00Z')).toEqual({ unitRate: 24.5, standingCharge: 53.35 });
+  });
+
+  it('uses the new rate straight after a price change, not last month\'s', () => {
+    const data = flat({ readings: slots('2026-09-29T12:00:00Z', 10, 1) });
+    data.unitRates = [
+      { from: '2026-09-30T23:00:00Z', to: null, value: 26.5956 },
+      { from: '2026-06-30T23:00:00Z', to: '2026-09-30T23:00:00Z', value: 26.3473 },
+    ];
+    expect(currentPrices(data, '2026-10-01T09:00:00Z').unitRate).toBe(26.5956);
+  });
+
+  it('uses the kWh-weighted average of the last 30 days on a time-of-use tariff', () => {
+    const data = flat({ readings: [...slots('2026-11-27T01:00:00Z', 1, 1), ...slots('2026-11-27T18:00:00Z', 1, 3)] });
+    data.unitRates = [
+      { from: '2026-11-27T00:00:00Z', to: '2026-11-27T05:00:00Z', value: 10 },
+      { from: '2026-11-27T05:00:00Z', to: '2026-11-28T00:00:00Z', value: 30 },
+      { from: '2026-11-28T00:00:00Z', to: '2026-11-28T05:00:00Z', value: 10 },
+      { from: '2026-11-28T05:00:00Z', to: '2026-11-29T00:00:00Z', value: 30 },
+    ];
+    expect(currentPrices(data, '2026-11-28T10:00:00Z').unitRate).toBe(25);
+  });
+
+  it('is null with no agreement now', () => {
+    expect(currentPrices(flat({ from: '2027-01-01T00:00:00Z' }), '2026-11-28T10:00:00Z')).toEqual({ unitRate: null, standingCharge: null });
+  });
+});
+
+describe('suggestDirectDebit', () => {
+  const months = (n, kWh) => Array.from({ length: n }, (_, i) => ({ month: `m${i}`, kWh, energyPence: 0, standingPence: 0, missing: false }));
+  const elec = { months: months(12, 200), prices: { unitRate: 26.5956, standingCharge: 53.35 } };
+  const gas = { months: months(12, 1000), prices: { unitRate: 6.2, standingCharge: 29.24 } };
+
+  it('spreads the projected year minus credit over 12 months, rounded up to a pound', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: 4800 })).toEqual({
+      projectedAnnualPence: 168375,
+      suggestedMonthlyPence: 13700,
+      monthsAvailable: 12,
+    });
+  });
+
+  it('raises the suggestion when the account is in debt', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: -4800 }).suggestedMonthlyPence).toBe(14500);
+  });
+
+  it('never suggests less than zero', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: 200000 }).suggestedMonthlyPence).toBe(0);
+  });
+
+  it('treats an unknown balance as zero', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: null }).suggestedMonthlyPence).toBe(14100);
+  });
+
+  it('withholds the suggestion with fewer than 12 months of readings', () => {
+    const short = { ...elec, months: [...months(11, 200), { month: 'x', kWh: 0, energyPence: 0, standingPence: 0, missing: true }] };
+    expect(suggestDirectDebit({ fuels: [short, gas], balancePence: 0 })).toMatchObject({
+      suggestedMonthlyPence: null,
+      monthsAvailable: 11,
+    });
+  });
+
+  it('withholds the suggestion when a current price is unknown', () => {
+    const noPrice = { ...gas, prices: { unitRate: null, standingCharge: null } };
+    expect(suggestDirectDebit({ fuels: [elec, noPrice], balancePence: 0 }).suggestedMonthlyPence).toBeNull();
+  });
+});
+
+describe('monthlyDirectDebitPence', () => {
+  it('is the bill amount for a monthly bill', () => {
+    expect(monthlyDirectDebitPence({ amountPence: 12000, frequency: 'monthly', active: true })).toBe(12000);
+  });
+  it('is the monthly equivalent for a quarterly bill', () => {
+    expect(monthlyDirectDebitPence({ amountPence: 36000, frequency: 'quarterly', active: true })).toBe(12000);
+  });
+  it('is null for an inactive or missing bill', () => {
+    expect(monthlyDirectDebitPence({ amountPence: 12000, frequency: 'monthly', active: false })).toBeNull();
+    expect(monthlyDirectDebitPence(null)).toBeNull();
+  });
+});
+
+describe('normaliseBalance', () => {
+  it('returns positive for credit (sign confirmed by the owner in verification)', () => {
+    expect(normaliseBalance(4800)).toBe(4800);
   });
 });

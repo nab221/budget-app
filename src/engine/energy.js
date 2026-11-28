@@ -10,6 +10,8 @@
  * timezone. Date arithmetic on day strings uses UTC so it is TZ-free.
  */
 
+import { annualisedBillPence } from './spending.js';
+
 // ── Tariff codes ────────────────────────────────────────────────────────────
 
 /**
@@ -242,4 +244,115 @@ export function bucket(days, by) {
     map.set(key, b);
   }
   return [...map.values()];
+}
+
+// ── Last 12 months and the suggested Direct Debit ──────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The 12 complete calendar months before the month of `today`. */
+export function last12MonthsRange(today) {
+  return { from: addMonths(today, -12), to: addMonths(today, 0) };
+}
+
+/**
+ * Per-month totals where each gap day (no readings) is filled with that
+ * month's average per reading-day. A month with no readings is `missing`.
+ */
+export function gapFilledMonths(days) {
+  const months = new Map();
+  for (const d of days) {
+    const key = d.day.slice(0, 7);
+    const m = months.get(key) ?? { month: key, days: 0, readingDays: 0, kWh: 0, energy: 0, standingPence: 0 };
+    m.days += 1;
+    m.standingPence += d.standingPence;
+    if (d.hasReadings) {
+      m.readingDays += 1;
+      m.kWh += d.kWh;
+      m.energy += d.energyPence;
+    }
+    months.set(key, m);
+  }
+  return [...months.values()].map((m) => {
+    const scale = m.readingDays ? m.days / m.readingDays : 0;
+    return {
+      month: m.month,
+      kWh: m.kWh * scale,
+      energyPence: Math.round(m.energy * scale),
+      standingPence: m.standingPence,
+      missing: m.readingDays === 0,
+    };
+  });
+}
+
+/**
+ * Prices to project the coming year with: today's standing charge and unit
+ * rate on the current agreement. On a time-of-use tariff (the rate window
+ * containing now is shorter than a day) the unit rate is the kWh-weighted
+ * average paid over the last 30 days since the current agreement began.
+ */
+export function currentPrices(data, nowIso) {
+  const agreement = agreementAt(data.agreements, nowIso);
+  if (!agreement) return { unitRate: null, standingCharge: null };
+  const now = Date.parse(nowIso);
+  const standingCharge = rateAt(data.standingCharges, nowIso);
+  const window = data.unitRates.find((r) => inWindow(r, now));
+  const nowRate = window ? window.value : null;
+  const timeOfUse = window && window.to != null && Date.parse(window.to) - Date.parse(window.from) < DAY_MS;
+  if (!timeOfUse) return { unitRate: nowRate, standingCharge };
+
+  const since = Math.max(now - 30 * DAY_MS, Date.parse(agreement.from));
+  const unitRate = rateLookup(data.unitRates);
+  let kWh = 0;
+  let cost = 0;
+  for (const r of data.readings) {
+    const t = Date.parse(r.start);
+    if (t < since || t >= now) continue;
+    const rate = unitRate(t);
+    if (rate == null) continue;
+    kWh += r.kWh;
+    cost += r.kWh * rate;
+  }
+  return { unitRate: kWh > 0 ? cost / kWh : nowRate, standingCharge };
+}
+
+/**
+ * Suggested monthly Direct Debit: the last 12 months' usage at today's prices,
+ * less the credit already held, over 12, rounded up to a whole pound.
+ * @param {{ fuels: { months: object[], prices: { unitRate, standingCharge } }[], balancePence: number|null }} args
+ */
+export function suggestDirectDebit({ fuels, balancePence }) {
+  const counts = fuels.map((f) => f.months.filter((m) => !m.missing).length);
+  const monthsAvailable = counts.length ? Math.min(...counts) : 0;
+  const priced = fuels.every((f) => f.prices.unitRate != null && f.prices.standingCharge != null);
+  if (monthsAvailable < 12 || !priced) {
+    return { projectedAnnualPence: null, suggestedMonthlyPence: null, monthsAvailable };
+  }
+  const projected = fuels.reduce((sum, f) => {
+    const kWh = f.months.reduce((a, m) => a + m.kWh, 0);
+    return sum + kWh * f.prices.unitRate + 365 * f.prices.standingCharge;
+  }, 0);
+  const projectedAnnualPence = Math.round(projected);
+  const monthly = (projectedAnnualPence - (balancePence ?? 0)) / 12;
+  return {
+    projectedAnnualPence,
+    suggestedMonthlyPence: Math.max(0, Math.ceil(monthly / 100) * 100),
+    monthsAvailable,
+  };
+}
+
+/** Monthly equivalent of the linked Direct Debit bill (raw row, pence). */
+export function monthlyDirectDebitPence(bill) {
+  if (!bill || bill.active === false) return null;
+  return Math.round(annualisedBillPence(bill) / 12);
+}
+
+/**
+ * The ONE place the Octopus GraphQL balance sign is interpreted. Returns
+ * positive = in credit. The convention isn't documented, so the owner confirms
+ * it during verification (design §6); if it's the other way round, flip this
+ * line and its test.
+ */
+export function normaliseBalance(raw) {
+  return raw;
 }
