@@ -84,9 +84,29 @@ export function alwaysOn(slots) {
   return { watts, baseSlotKWh, kWhPerYear, pencePerYear: round(kWhPerYear * meanRate) };
 }
 
-/** Car vs house per slot (solar engine's split), with pence. */
+/**
+ * Car vs house per slot (solar engine's split), with pence. A charge's first
+ * and last half-hours are usually partial (under the 2.5 kWh threshold), so a
+ * half-hour right next to a car half-hour also counts its excess over the
+ * house's usual for that month and half-hour as car.
+ */
 function splitPriced(slots) {
-  return splitCar(slots).slots.map((s) => ({ ...s, carPence: s.car * (s.rate ?? 0), housePence: s.house * (s.rate ?? 0) }));
+  const split = splitCar(slots).slots;
+  const groups = new Map();
+  for (const s of split) {
+    if (s.car > 0) continue;
+    const key = `${s.month}|${s.slotOfDay}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s.kWh);
+  }
+  const usual = new Map([...groups].map(([k, v]) => [k, median(v)]));
+  const adjacent = (i, j) => split[j]?.car > 0 && Math.abs(Date.parse(split[j].start) - Date.parse(split[i].start)) === 1800000;
+  const out = split.map((s, i) => {
+    if (s.car > 0 || !(adjacent(i, i - 1) || adjacent(i, i + 1))) return s;
+    const house = Math.min(s.kWh, usual.get(`${s.month}|${s.slotOfDay}`) ?? s.kWh);
+    return { ...s, house, car: s.kWh - house };
+  });
+  return out.map((s) => ({ ...s, carPence: s.car * (s.rate ?? 0), housePence: s.house * (s.rate ?? 0) }));
 }
 
 /**
@@ -99,11 +119,17 @@ export function carCharging(split) {
   let carPence = 0;
   let houseKWh = 0;
   let housePence = 0;
+  let pricedCarKWh = 0;
+  let pricedHouseKWh = 0;
   for (const s of split) {
     carKWh += s.car;
     carPence += s.carPence;
     houseKWh += s.house;
     housePence += s.housePence;
+    if (s.rate != null) {
+      pricedCarKWh += s.car;
+      pricedHouseKWh += s.house;
+    }
     const m = months.get(s.month) ?? { month: s.month, kWh: 0, pence: 0 };
     m.kWh += s.car;
     m.pence += s.carPence;
@@ -112,8 +138,9 @@ export function carCharging(split) {
   return {
     kWh: carKWh,
     pence: round(carPence),
-    carPencePerKWh: carKWh > 0 ? carPence / carKWh : null,
-    housePencePerKWh: houseKWh > 0 ? housePence / houseKWh : null,
+    // Averages over priced half-hours only (unpriced ones are costed at 0).
+    carPencePerKWh: pricedCarKWh > 0 ? carPence / pricedCarKWh : null,
+    housePencePerKWh: pricedHouseKWh > 0 ? housePence / pricedHouseKWh : null,
     months: [...months.values()].sort((a, b) => (a.month < b.month ? -1 : 1)).map((m) => ({ ...m, pence: round(m.pence) })),
   };
 }
@@ -224,44 +251,64 @@ export function unusualGas(gasCost, tempByDay, fit, residualSd, window) {
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
 /**
- * This month so far: cost up to the last day both fuels have complete, its
- * straight-line projection to the month's end, last year's same month, and
- * (with a fit) gas against what this month's weather predicts. Null `days`
- * under `minMonthDays`.
+ * A fuel's month cost with gap days filled: energy per day with readings ×
+ * the month's days, plus the standing charges of `standingDays` days.
+ */
+function filledMonth(days, monthDays) {
+  const withReadings = days.filter((d) => d.hasReadings).length;
+  const energy = sum(days, 'energyPence');
+  const standingPerDay = days.length ? sum(days, 'standingPence') / days.length : 0;
+  return { withReadings, pence: withReadings ? (energy / withReadings) * monthDays + standingPerDay * monthDays : null };
+}
+
+/**
+ * This month so far (design §4): each fuel up to its own last complete day
+ * (a fuel with none this month is left out and named in `missingFuels`); the
+ * days shown are the earliest of those. Projection and last year's month are
+ * gap-filled per fuel (energy per day with readings × the month's days, plus
+ * standing charges); last year needs ≥ `minLastYearDays` days with readings
+ * for every fuel included. With a fit, gas against this month's weather.
  */
 export function monthSoFar({ fuels, today, gasFit, tempByDay }) {
   const { minMonthDays, minLastYearDays } = INSIGHT_CONSTANTS;
   const from = addMonths(today, 0);
-  const monthEnd = addMonths(today, 1);
-  const present = Object.values(fuels).filter(Boolean);
-  if (present.length === 0) return null;
-  const ends = present.map((data) => lastCompleteDay(data, from, today));
-  if (ends.some((e) => e == null)) return { month: from.slice(0, 7), days: 0 };
-  const to = addDays(ends.sort()[0], 1); // the earliest fuel's last complete day, inclusive
-  const days = daysBetween(from, to);
-  if (days < minMonthDays) return { month: from.slice(0, 7), days };
-
+  const month = from.slice(0, 7);
+  const monthDays = daysBetween(from, addMonths(today, 1));
   const lyFrom = addMonths(from, -12);
-  const lyTo = addMonths(from, -11);
-  let soFar = 0;
-  let lastYear = 0;
-  let lastYearDays = Infinity;
-  for (const data of present) {
-    soFar += sum(costDays(data, from, to), 'totalPence');
-    const ly = costDays(data, lyFrom, lyTo);
-    lastYear += sum(ly, 'totalPence');
-    lastYearDays = Math.min(lastYearDays, ly.filter((d) => d.hasReadings).length);
+  const lyDays = daysBetween(lyFrom, addMonths(from, -11));
+
+  const included = [];
+  const missingFuels = [];
+  for (const [fuel, data] of Object.entries(fuels)) {
+    if (!data) continue;
+    const end = lastCompleteDay(data, from, today);
+    if (end == null) missingFuels.push(fuel);
+    else included.push({ fuel, data, to: addDays(end, 1) });
   }
-  const monthDays = daysBetween(from, monthEnd);
-  const projected = (soFar / days) * monthDays;
-  const comparable = lastYearDays >= minLastYearDays;
+  if (included.length === 0) return { month, days: 0, missingFuels };
+  const days = Math.min(...included.map((f) => daysBetween(from, f.to)));
+  if (days < minMonthDays) return { month, days, missingFuels };
+
+  let soFar = 0;
+  let projected = 0;
+  let lastYear = 0;
+  let comparable = true;
+  for (const f of included) {
+    const now = costDays(f.data, from, f.to);
+    soFar += sum(costDays(f.data, from, addDays(from, days)), 'totalPence');
+    projected += filledMonth(now, monthDays).pence ?? 0;
+    const ly = filledMonth(costDays(f.data, lyFrom, addMonths(from, -11)), lyDays);
+    if (ly.withReadings < minLastYearDays) comparable = false;
+    else lastYear += ly.pence;
+  }
 
   let gasVsWeatherPct = null;
-  if (fuels.gas && gasFit) {
+  const gas = included.find((f) => f.fuel === 'gas');
+  if (gas && gasFit) {
     let actual = 0;
     let expected = 0;
     let n = 0;
-    for (const g of dailyGas(fuels.gas.readings, from, to)) {
+    for (const g of dailyGas(gas.data.readings, from, gas.to)) {
       const tempC = tempByDay.get(g.day);
       if (tempC == null) continue;
       actual += g.kWh;
@@ -272,14 +319,25 @@ export function monthSoFar({ fuels, today, gasFit, tempByDay }) {
   }
 
   return {
-    month: from.slice(0, 7),
+    month,
     days,
     monthDays,
+    missingFuels,
     soFarPence: round(soFar),
     projectedPence: round(projected),
     lastYearPence: comparable ? round(lastYear) : null,
     changePct: comparable && lastYear > 0 ? pct(projected, lastYear) : null,
     gasVsWeatherPct,
+  };
+}
+
+/** The fewest days with readings among the fuels present, of the period's days. */
+function coverageOf(fuelDays) {
+  const present = fuelDays.filter(Boolean);
+  if (present.length === 0) return null;
+  return {
+    days: present[0].length,
+    withReadings: Math.min(...present.map((d) => d.filter((x) => x.hasReadings).length)),
   };
 }
 
@@ -298,8 +356,20 @@ export function analyseInsights({ electricity, gas, temps, today }) {
   let car = null;
   let elecDays = null;
   let unusual = [];
+  const caveats = { approximate: false, unpriced: false, unsupported: false };
+  const note = (days) => {
+    for (const d of days) {
+      if (d.approximate && d.hasReadings) caveats.approximate = true;
+      if (d.unpriced) caveats.unpriced = true;
+      if (d.unsupported) caveats.unsupported = true;
+    }
+  };
   if (electricity) {
-    const slots = pricedSlots(electricity, last12.from, today);
+    // Economy 7 days are left out everywhere, as `costDays` leaves them out of the bill.
+    const elecAll = costDays(electricity, last12.from, today);
+    note(elecAll);
+    const unsupported = new Set(elecAll.filter((d) => d.unsupported).map((d) => d.day));
+    const slots = pricedSlots(electricity, last12.from, today).filter((s) => !unsupported.has(s.day));
     split = splitPriced(slots);
     const year = split.filter((s) => s.day < last12.to);
     base = alwaysOn(slots.filter((s) => s.day < last12.to));
@@ -311,12 +381,15 @@ export function analyseInsights({ electricity, gas, temps, today }) {
 
   let gasFit = null;
   let gasCost = null;
+  let gasFitReason = null;
   if (gas) {
     const gasDaysAll = dailyGas(gas.readings, last12.from, today);
     const complete = new Set(gasDaysAll.map((g) => g.day));
     const year = temps ? fitYear(gasPoints(gasDaysAll, tempByDay, last12)) : null;
     gasFit = year?.fit ?? null;
+    gasFitReason = year ? year.reason : 'no-temps';
     gasCost = costDays(gas, last12.from, last12.to);
+    note(gasCost);
     if (gasFit) {
       const resid = year.points.map((p) => p.kWh - predictGas(gasFit, p.tempC));
       const sd = Math.sqrt(resid.reduce((a, r) => a + r * r, 0) / Math.max(1, resid.length - 3));
@@ -333,6 +406,11 @@ export function analyseInsights({ electricity, gas, temps, today }) {
     car,
     unusual: unusual.sort((a, b) => b.extraPence - a.extraPence).slice(0, INSIGHT_CONSTANTS.maxUnusual),
     unusualWindow: window,
+    hasElectricity: Boolean(electricity),
+    hasGas: Boolean(gas),
     gasSplit: Boolean(gasFit),
+    gasFitReason, // null (fitted), 'no-temps', 'coverage' or 'no-pattern'; null without gas
+    caveats,
+    coverage: coverageOf([elecDays, gasCost]),
   };
 }

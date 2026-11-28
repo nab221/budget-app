@@ -47,9 +47,15 @@ anything persisted, notifications.
 ## 4. Model (`src/engine/energy-insights.js`)
 
 - Electricity half-hours are the real readings (no gap filling) with their unit
-  rate. Car vs house uses the Solar engine's split (a half-hour over 2.5 kWh is
-  car; its car share is the excess over the house's median for that month and
-  half-hour).
+  rate; Economy 7 days are left out, as the bill leaves them out. Car vs house
+  uses the Solar engine's split (a half-hour over 2.5 kWh is car; its car share
+  is the excess over the house's median for that month and half-hour), extended
+  to the half-hours either side of a car half-hour (a charge's partial first and
+  last half-hours). Slower charging (under ~5 kW) stays in the house; the page
+  says so. Car and house p/kWh average over priced half-hours only.
+- The Usage view's caveats carry through: Intelligent Go (approximate), unpriced
+  usage, Economy 7 days left out. The split says how many days had readings when
+  some didn't.
 - **Always-on** = median over complete days of the day's lowest half-hour, × 2
   as kW. Yearly cost = kWh × the period's mean half-hourly rate (what a constant
   load pays). "Every 10 W saves…" scales that.
@@ -65,9 +71,11 @@ anything persisted, notifications.
 - **Unusual gas day**: gas ≥ the fit's prediction at that day's temperature by
   at least 5 kWh **and** 2.5 × the fit's residual SD.
 - Top 5 by extra £.
-- **This month**: up to the earliest of the fuels' last complete day; needs ≥ 3
-  days. Projection = so far ÷ days × days in month. Last year's month needs ≥ 25
-  days with readings for every fuel. Gas vs weather = actual ÷ predicted over the
+- **This month**: each fuel up to its own last complete day; a fuel with none
+  this month is left out and named. Days shown = the earliest; needs ≥ 3.
+  Projection and last year's month are gap-filled per fuel (energy per day with
+  readings × the month's days, plus standing charges). Last year's month needs
+  ≥ 25 days with readings for every fuel included. Gas vs weather = actual ÷ predicted over the
   month's complete days with a temperature. Within ±3% reads "in line" /
   "about the same".
 
@@ -77,7 +85,10 @@ Panels in order: This month so far · Where the money went (bar per category
 with £, %, kWh) · Always on · Car charging (by-month table on request) ·
 Unusual days (with a line saying how each fuel is compared). Refresh control in
 the header like Solar and Heating. States: unconfigured, loading, error (Retry),
-no meters, ready. Notes for no location / temperature failure.
+no meters, ready. When gas isn't split, a note says why: no location,
+temperature failure, gas not following the temperature, or too few cold and
+warm days. Nothing about gas without a gas meter. "Always on" reads "usually
+stays above" (it is a median of daily minimums).
 
 ## 6. Left to the builder
 

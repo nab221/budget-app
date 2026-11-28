@@ -174,3 +174,53 @@ describe('monthSoFar', () => {
     expect(m.changePct).toBeNull();
   });
 });
+
+describe('review fixes', () => {
+  const flat = (from, to) => fuelData('electricity', from, to, () => 0.2);
+  const dropDays = (data, days) => ({ ...data, readings: data.readings.filter((r) => !days.includes(londonDayOf(r.start))) });
+
+  it('leaves out a fuel with nothing complete this month instead of hiding the month', () => {
+    const electricity = flat('2025-11-01', '2026-11-20');
+    const gas = fuelData('gas', '2025-11-01', '2026-11-01', () => 0.3);
+    const m = monthSoFar({ fuels: { electricity, gas }, today: '2026-11-20', gasFit: null, tempByDay: new Map() });
+    expect(m.days).toBe(19);
+    expect(m.missingFuels).toEqual(['gas']);
+    expect(m.projectedPence).toBeGreaterThan(0);
+  });
+
+  it('fills missing days in last year\'s month and this month', () => {
+    const full = flat('2025-11-01', '2026-11-28');
+    const gappy = dropDays(full, ['2025-11-03', '2025-11-04', '2025-11-05', '2025-11-06', '2026-11-10']);
+    const a = monthSoFar({ fuels: { electricity: full, gas: null }, today: TODAY, gasFit: null, tempByDay: new Map() });
+    const b = monthSoFar({ fuels: { electricity: gappy, gas: null }, today: TODAY, gasFit: null, tempByDay: new Map() });
+    expect(b.lastYearPence).toBe(a.lastYearPence);
+    expect(b.projectedPence).toBe(a.projectedPence);
+    expect(b.changePct).toBe(0);
+  });
+
+  it('counts the partial first and last half-hours of a charge as car', () => {
+    // A 7 kW charge from 01:15 to 02:45: 1.75 kWh, 3.5, 3.5, 1.75 on top of 0.1.
+    const carExtra = { 2: 1.75, 3: 3.5, 4: 3.5, 5: 1.75 };
+    const data = fuelData('electricity', '2026-01-01', '2026-02-01', (day, slot) => 0.1 + (day === '2026-01-17' ? carExtra[slot] ?? 0 : 0));
+    const r = analyseInsights({ electricity: data, gas: null, temps: null, today: '2026-02-01' });
+    const jan = r.car.months.find((m) => m.month === '2026-01');
+    expect(jan.kWh).toBeCloseTo(10.5, 6);
+  });
+
+  it('reports unpriced use and averages p/kWh over priced half-hours only', () => {
+    const data = fuelData('electricity', FROM, TODAY, elecKWh, { unitRates: [{ from: '2026-06-01T00:00:00Z', to: null, value: 20 }] });
+    const r = analyseInsights({ electricity: data, gas: null, temps: null, today: TODAY });
+    expect(r.caveats.unpriced).toBe(true);
+    expect(r.car.carPencePerKWh).toBeCloseTo(20, 6);
+    expect(r.car.housePencePerKWh).toBeCloseTo(20, 6);
+  });
+
+  it('says how much of the year had readings and why gas is not split', () => {
+    const electricity = dropDays(fuelData('electricity', FROM, TODAY, elecKWh), ['2026-02-02', '2026-02-03']);
+    const gas = fuelData('gas', FROM, TODAY, () => 0.3);
+    const r = analyseInsights({ electricity, gas, temps, today: TODAY });
+    expect(r.coverage).toEqual({ days: 365, withReadings: 363 });
+    expect(r.gasFitReason).toBe('no-pattern');
+    expect(analyseInsights({ electricity, gas, temps: null, today: TODAY }).gasFitReason).toBe('no-temps');
+  });
+});

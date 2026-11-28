@@ -23,13 +23,26 @@ function errorMessage(error) {
   return octopusErrorMessage(error);
 }
 
+const FUEL_NAMES = { electricity: 'Electricity', gas: 'Gas' };
+
+function missingNote(missingFuels) {
+  if (!missingFuels?.length) return null;
+  const names = missingFuels.map((f) => FUEL_NAMES[f]).join(' and ');
+  return `${names} ${missingFuels.length > 1 ? 'are' : 'is'} left out: no complete day of readings this month yet.`;
+}
+
 function ThisMonth({ m }) {
   if (!m) return null;
-  if (!m.projectedPence && m.projectedPence !== 0) {
+  if (m.projectedPence == null) {
+    const nothing = m.days === 0 && m.missingFuels?.length > 0;
     return (
       <section className="panel energy__lines" aria-label="This month">
         <h3 className="panel__title">This month so far</h3>
-        <p className="muted">Too early in {monthName(m.month)} to say — check back in a few days.</p>
+        <p className="muted">
+          {nothing
+            ? `No complete day of readings in ${monthName(m.month)} yet.`
+            : `Too early in ${monthName(m.month)} to say — check back in a few days.`}
+        </p>
       </section>
     );
   }
@@ -46,7 +59,7 @@ function ThisMonth({ m }) {
       <p>
         {monthName(m.month)} so far ({m.days} {m.days === 1 ? 'day' : 'days'}): <strong><Money pence={m.soFarPence} whole /></strong>,
         on track for <strong><Money pence={m.projectedPence} whole /></strong>.
-        {m.lastYearPence != null && (
+        {m.lastYearPence != null && m.changePct != null && (
           <>
             {' '}Last {monthName(m.month)}: <Money pence={m.lastYearPence} whole />
             {Math.abs(m.changePct) <= SAME_PCT ? ' — about the same.' : ` — ${Math.abs(m.changePct)}% ${m.changePct > 0 ? 'more' : 'less'} this year.`}
@@ -54,22 +67,37 @@ function ThisMonth({ m }) {
         )}
       </p>
       {gasLine && <p>{gasLine}</p>}
+      {missingNote(m.missingFuels) && <p className="muted">{missingNote(m.missingFuels)}</p>}
+      <p className="muted">Days without readings are filled with the month&apos;s average, this year and last.</p>
     </section>
   );
 }
 
-function weatherNote(weather, what) {
+/** Why the gas parts are missing, or null when they're there (or there's no gas). */
+function gasNote(insights, weather, what) {
+  if (!insights.hasGas || insights.gasSplit) return null;
   if (weather === 'no-location') return `Add your location in the Heating view to ${what}.`;
   if (weather === 'failed') return `Couldn't fetch temperature data, so we can't ${what}.`;
-  return null;
+  if (insights.gasFitReason === 'no-pattern') return `Your gas use doesn't follow the temperature, so we can't ${what}.`;
+  return `Not enough gas readings on both cold and warm days yet to ${what}.`;
+}
+
+/** The Usage view's tariff caveats, where they apply. */
+function Caveats({ caveats }) {
+  const notes = [];
+  if (caveats.approximate) notes.push('Intelligent Octopus Go — smart-charge slots may have been billed cheaper, so car charging may cost less than shown');
+  if (caveats.unpriced) notes.push('Some usage has no published price yet, so costs shown are too low');
+  if (caveats.unsupported) notes.push("Economy 7 periods aren't supported — those days are left out");
+  return notes.map((n) => <p key={n} className="muted">{n}</p>);
 }
 
 function MoneySplit({ insights, weather }) {
-  const { split, range, gasSplit } = insights;
+  const { split, range } = insights;
   if (split.totalPence <= 0) {
     return <p className="panel muted">No readings in the last 12 months.</p>;
   }
-  const note = !gasSplit && split.categories.some((c) => c.id === 'gas') ? weatherNote(weather, 'split gas into heating and hot water') : null;
+  const note = gasNote(insights, weather, 'split gas into heating and hot water');
+  const { coverage } = insights;
   return (
     <section className="panel" aria-label="Where the money went">
       <div className="panel__head">
@@ -90,35 +118,40 @@ function MoneySplit({ insights, weather }) {
           </li>
         ))}
       </ul>
+      {coverage && coverage.withReadings < coverage.days && (
+        <p className="muted">Counts the {coverage.withReadings} of {coverage.days} days with readings.</p>
+      )}
       {note && <p className="muted">{note}</p>}
+      <Caveats caveats={insights.caveats} />
     </section>
   );
 }
 
 function AlwaysOn({ a }) {
   if (!a) return null;
-  const per10W = (a.pencePerYear / a.watts) * 10;
+  const per10W = a.watts > 0 ? (a.pencePerYear / a.watts) * 10 : null;
   return (
     <section className="panel energy__lines" aria-label="Always on">
       <h3 className="panel__title">Always on</h3>
       <p>
-        Your home never drops below about <strong>{Math.round(a.watts)} W</strong>. That&apos;s about{' '}
+        Your home usually stays above about <strong>{Math.round(a.watts)} W</strong>, even at night. That&apos;s about{' '}
         {formatKWh(a.kWhPerYear)} — <strong><Money pence={a.pencePerYear} whole /></strong> — a year for things that
         never switch off: fridges and freezers, the router, devices on standby, pumps and fans.
       </p>
-      <p className="muted">Every 10 W less saves about <Money pence={Math.round(per10W)} whole /> a year.</p>
+      {per10W != null && <p className="muted">Every 10 W less saves about <Money pence={Math.round(per10W)} whole /> a year.</p>}
     </section>
   );
 }
 
-function Car({ car }) {
+function Car({ insights }) {
+  const { car } = insights;
   const [open, setOpen] = useState(false);
   if (!car) return null;
   if (car.kWh < 1) {
     return (
       <section className="panel energy__lines" aria-label="Car charging">
         <h3 className="panel__title">Car charging</h3>
-        <p className="muted">No car charging spotted in the last 12 months (no half-hours over 2.5 kWh).</p>
+        <p className="muted">No car charging spotted in the last 12 months (no half-hours over 2.5 kWh — slower charging can&apos;t be told apart from the house).</p>
       </section>
     );
   }
@@ -138,6 +171,13 @@ function Car({ car }) {
         )}
         .
       </p>
+      <p className="muted">
+        Counts charging faster than 5 kW (half-hours over 2.5 kWh) and the half-hours either side; slower charging
+        stays in the house&apos;s figures.
+      </p>
+      {insights.caveats.approximate && (
+        <p className="muted">Intelligent Octopus Go — smart-charge slots may have been billed cheaper than shown.</p>
+      )}
       {open && (
         <div className="table-wrap">
           <table className="table">
@@ -162,7 +202,7 @@ function Car({ car }) {
 
 function UnusualDays({ insights, weather }) {
   const { unusual } = insights;
-  const note = weatherNote(weather, 'spot unusual gas days');
+  const note = gasNote(insights, weather, 'spot unusual gas days');
   return (
     <section className="panel energy__lines" aria-label="Unusual days">
       <h3 className="panel__title">Unusual days</h3>
@@ -182,10 +222,10 @@ function UnusualDays({ insights, weather }) {
           ))}
         </ul>
       )}
-      <p className="muted">
-        Electricity is compared with the same weekday in the weeks around it, car charging left out; gas with what
-        the day&apos;s temperature predicts.
-      </p>
+      {insights.hasElectricity && (
+        <p className="muted">Electricity is compared with the same weekday in the weeks around it, car charging left out.</p>
+      )}
+      {insights.gasSplit && <p className="muted">Gas is compared with what the day&apos;s temperature predicts.</p>}
       {note && <p className="muted">{note}</p>}
     </section>
   );
@@ -227,7 +267,7 @@ export default function InsightsView({ now, onNavigate, headerSlot = null }) {
           <ThisMonth m={insights.monthSoFar} />
           <MoneySplit insights={insights} weather={weather} />
           <AlwaysOn a={insights.alwaysOn} />
-          <Car car={insights.car} />
+          <Car insights={insights} />
           <UnusualDays insights={insights} weather={weather} />
           {weather === 'ok' && <p className="muted energy__credit">Weather data: Open-Meteo</p>}
         </>

@@ -18,7 +18,7 @@ const { default: InsightsView } = await import('./InsightsView.jsx');
 function fixture(over = {}) {
   return {
     range: { from: '2025-11-01', to: '2026-11-01' },
-    monthSoFar: { month: '2026-11', days: 27, monthDays: 30, soFarPence: 18000, projectedPence: 20000, lastYearPence: 22500, changePct: -11, gasVsWeatherPct: 8 },
+    monthSoFar: { month: '2026-11', days: 27, monthDays: 30, missingFuels: [], soFarPence: 18000, projectedPence: 20000, lastYearPence: 22500, changePct: -11, gasVsWeatherPct: 8 },
     split: {
       totalPence: 200000,
       categories: [
@@ -37,7 +37,12 @@ function fixture(over = {}) {
       { day: '2026-10-20', fuel: 'gas', basis: 'weather', tempC: -1.2, kWh: 60, usualKWh: 35, extraKWh: 25, extraPence: 150 },
     ],
     unusualWindow: { from: '2026-08-30', to: '2026-11-28' },
+    hasElectricity: true,
+    hasGas: true,
     gasSplit: true,
+    gasFitReason: null,
+    caveats: { approximate: false, unpriced: false, unsupported: false },
+    coverage: { days: 365, withReadings: 365 },
     ...over,
   };
 }
@@ -59,7 +64,7 @@ describe('InsightsView', () => {
     expect(split).toContain('Nov 2025 – Oct 2026');
     expect(split).toContain('Heating£600 30%');
     expect(split).toContain('1,576 kWh');
-    expect(text('Always on')).toContain('never drops below about 180 W');
+    expect(text('Always on')).toContain('usually stays above about 180 W, even at night');
     expect(text('Always on')).toContain('1,577 kWh — £394 — a year');
     expect(text('Always on')).toContain('Every 10 W less saves about £22 a year.');
     expect(text('Car charging')).toContain('1,850 kWh over the last 12 months, costing £140 — an average of 7.4p/kWh, against 24.1p/kWh');
@@ -80,7 +85,7 @@ describe('InsightsView', () => {
   it('says when it is too early in the month, there is no car, and nothing unusual', () => {
     insightsHook.mockReturnValue(state({
       insights: fixture({
-        monthSoFar: { month: '2026-11', days: 1 },
+        monthSoFar: { month: '2026-11', days: 1, missingFuels: [] },
         car: { kWh: 0, pence: 0, carPencePerKWh: null, housePencePerKWh: 24, months: [] },
         unusual: [],
       }),
@@ -103,6 +108,37 @@ describe('InsightsView', () => {
     expect(text('Where the money went')).toContain('Add your location in the Heating view to split gas into heating and hot water.');
     expect(text('Unusual days')).toContain('Add your location in the Heating view to spot unusual gas days.');
     expect(screen.queryByText('Weather data: Open-Meteo')).toBeNull();
+  });
+
+  it('explains a left-out fuel, gaps, tariff caveats and why gas is not split', () => {
+    insightsHook.mockReturnValue(state({
+      insights: fixture({
+        monthSoFar: { ...fixture().monthSoFar, missingFuels: ['gas'], gasVsWeatherPct: null },
+        gasSplit: false,
+        gasFitReason: 'no-pattern',
+        caveats: { approximate: true, unpriced: true, unsupported: false },
+        coverage: { days: 365, withReadings: 340 },
+      }),
+    }));
+    render(<InsightsView />);
+    expect(text('This month')).toContain('Gas is left out: no complete day of readings this month yet.');
+    const split = text('Where the money went');
+    expect(split).toContain('Counts the 340 of 365 days with readings.');
+    expect(split).toContain("Your gas use doesn't follow the temperature, so we can't split gas into heating and hot water.");
+    expect(split).toContain('Intelligent Octopus Go');
+    expect(split).toContain('Some usage has no published price yet');
+    expect(text('Car charging')).toContain('billed cheaper than shown');
+    expect(text('Unusual days')).not.toContain('Gas is compared');
+  });
+
+  it('says nothing about gas without a gas meter, and waits for any complete day', () => {
+    insightsHook.mockReturnValue(state({
+      weather: 'no-location',
+      insights: fixture({ hasGas: false, gasSplit: false, monthSoFar: { month: '2026-11', days: 0, missingFuels: ['electricity'] } }),
+    }));
+    render(<InsightsView />);
+    expect(text('Unusual days')).not.toContain('Add your location');
+    expect(text('This month')).toContain('No complete day of readings in November yet.');
   });
 
   it('shows an Octopus error with Retry', () => {
