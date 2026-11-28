@@ -134,6 +134,10 @@ New `src/engine/energy.js`, pure and tested, no network.
   `ratePencePerMile`, they're rates, not money.
 - **Day boundaries** are **Europe/London local dates** (slots arrive in UTC/with
   offset). Run the engine tests under `npm run test:tz` too.
+- **Late readings.** Smart-meter data arrives a day or two late. A period in progress is
+  cut, per fuel, after its last **complete** day of readings (46+ half-hours), and the
+  year-earlier comparison is cut to the same day, so the headline change isn't biased
+  down by days not yet delivered. *(Added after the final review.)*
 - **Coverage.** For each period, report days with readings vs days in period. The UI
   shows "readings for 27 of 30 days" when incomplete, and marks the current
   (in-progress) month/year as "so far".

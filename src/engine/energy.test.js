@@ -18,6 +18,7 @@ import {
   suggestDirectDebit,
   monthlyDirectDebitPence,
   normaliseBalance,
+  lastCompleteDay,
 } from './energy.js';
 
 describe('parseTariffCode', () => {
@@ -398,5 +399,21 @@ describe('rounding (once per period, not per day)', () => {
   it('rounds chart buckets once per bucket', () => {
     const days = costDays(flat({ standing: 53.35 }), '2026-10-01', '2026-11-01');
     expect(bucket(days, 'month')).toEqual([{ key: '2026-10', totalPence: 1654, kWh: 0 }]);
+  });
+});
+
+describe('lastCompleteDay', () => {
+  it('is the latest day with a full set of half-hours, skipping a partial day', () => {
+    const data = flat({ readings: [...slots('2026-11-24T00:00:00Z', 48 * 2, 1), ...slots('2026-11-26T00:00:00Z', 10, 1)] });
+    expect(lastCompleteDay(data, '2026-11-01', '2026-11-28')).toBe('2026-11-25');
+  });
+
+  it('counts the 46-slot spring clock-change day as complete', () => {
+    const data = flat({ readings: slots('2026-03-29T00:00:00Z', 46, 1) });
+    expect(lastCompleteDay(data, '2026-03-01', '2026-04-01')).toBe('2026-03-29');
+  });
+
+  it('is null with no complete day in range', () => {
+    expect(lastCompleteDay(flat({ readings: slots('2026-11-26T00:00:00Z', 10, 1) }), '2026-11-01', '2026-11-28')).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import {
   currentPrices,
   gapFilledMonths,
   last12MonthsRange,
+  lastCompleteDay,
   londonDay,
   monthlyDirectDebitPence,
   normaliseBalance,
@@ -47,14 +48,23 @@ function cached(key, load) {
  */
 const toInstants = ({ from, to }) => [`${addDays(from, -1)}T23:00:00Z`, `${to}T00:00:00Z`];
 
-function computeView(fuelData, { period, range, cmp, inProgress }) {
+function computeView(fuelData, { period, anchor, range, cmp, inProgress }) {
   const fuels = {};
   const chart = new Map();
   let unsupported = false;
   for (const [fuel, { view, previous }] of Object.entries(fuelData)) {
-    const days = costDays(view, range.from, range.to);
+    // A period in progress stops after this fuel's last complete day of
+    // readings (data arrives late), and so does its comparison a year earlier.
+    let fuelRange = range;
+    let fuelCmp = cmp;
+    if (inProgress) {
+      const last = lastCompleteDay(view, range.from, range.to);
+      fuelRange = { from: range.from, to: last ? addDays(last, 1) : range.from };
+      fuelCmp = comparisonRange(period, anchor, fuelRange.to);
+    }
+    const days = costDays(view, fuelRange.from, fuelRange.to);
     const summary = summarise(days);
-    const prev = summarise(costDays(previous, cmp.from, cmp.to));
+    const prev = summarise(costDays(previous, fuelCmp.from, fuelCmp.to));
     fuels[fuel] = {
       summary,
       previous: prev,
@@ -172,7 +182,7 @@ export function useEnergyData({ period, anchor, now }) {
       const balance = await balancePromise;
 
       return {
-        view: computeView(viewData, { period, range, cmp, inProgress }),
+        view: computeView(viewData, { period, anchor, range, cmp, inProgress }),
         dd: computeDirectDebit(ddData, { last12, nowIso, ddBill: config.ddBill, balance }),
       };
     })().then(

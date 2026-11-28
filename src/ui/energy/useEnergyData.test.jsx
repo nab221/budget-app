@@ -110,6 +110,20 @@ describe('useEnergyData', () => {
     expect(await load(['2026-01-14', '2026-01-15', '2026-01-16'])).toBe(complete);
   });
 
+  it('cuts the month in progress at the last complete day of readings, on both sides', async () => {
+    await configure();
+    // On the 28th, data has only arrived up to midday on the 26th.
+    globalThis.fetch = fakeOctopus({ readingsUntil: '2026-11-26T12:00:00Z' });
+    const { result } = renderHook(() => useEnergyData({ period: 'month', anchor: '2026-11', now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 5000 });
+    const elec = result.current.view.fuels.electricity;
+    expect(elec.summary.dayCount).toBe(25);
+    expect(elec.previous.dayCount).toBe(25);
+    expect(elec.summary.daysWithReadings).toBe(25);
+    // Same 25 days a year apart: only the 0.4 → 0.5 kWh step shows (energy +25%).
+    expect(elec.change).toBeGreaterThan(15);
+  });
+
   it('does not refetch a period it has already loaded', async () => {
     await configure();
     const fetch = fakeOctopus();

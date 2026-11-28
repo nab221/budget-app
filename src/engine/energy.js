@@ -224,6 +224,25 @@ export function costDays(data, from, to) {
   return out;
 }
 
+/**
+ * The latest London day in [from, to) with a complete set of half-hours (46+,
+ * so the 23-hour spring clock-change day counts), or null. Smart-meter data
+ * arrives a day or two late and the newest day is often partial, so a period
+ * in progress is cut here — on both sides of the year-on-year comparison.
+ */
+export function lastCompleteDay(data, from, to) {
+  const counts = new Map();
+  for (const r of data.readings) {
+    const day = londonDay(r.start);
+    if (day >= from && day < to) counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  let last = null;
+  for (const [day, n] of counts) {
+    if (n >= 46 && (last == null || day > last)) last = day;
+  }
+  return last;
+}
+
 /** Totals (integer pence, rounded once) and coverage for a run of DayCost rows. */
 export function summarise(days) {
   const s = { kWh: 0, energyPence: 0, standingPence: 0, totalPence: 0, daysWithReadings: 0, dayCount: days.length, approximate: false };
