@@ -3,6 +3,7 @@ import { useLiveData } from '../../db/useLiveData.js';
 import { gatherEnergyConfig } from '../../db/energyData.js';
 import { dispatchMutation } from '../../db/events.js';
 import { createOctopusClient } from '../../api/octopus.js';
+import { cached, clearEnergyCache, readingsKey, toInstants } from './energyCache.js';
 import {
   addDays,
   bucket,
@@ -23,31 +24,7 @@ import {
 
 const FUELS = ['electricity', 'gas'];
 
-// Session cache of in-flight/settled requests (design §3): switching periods
-// back and forth doesn't refetch. Keys include the account and gas units, so
-// changed settings never read stale data. `refresh` clears it.
-const cache = new Map();
-
-/** Forget every cached Octopus response (the ↻ button; tests). */
-export function clearEnergyCache() {
-  cache.clear();
-}
-
-function cached(key, load) {
-  if (!cache.has(key)) {
-    const p = load();
-    cache.set(key, p);
-    p.catch(() => cache.delete(key)); // never cache a failure
-  }
-  return cache.get(key);
-}
-
-/**
- * London-day range → ISO instants for the API. London midnight is 23:00Z the
- * day before in summer and 00:00Z in winter; asking from 23:00Z the day before
- * covers both, and `costDays` drops anything outside the London days.
- */
-const toInstants = ({ from, to }) => [`${addDays(from, -1)}T23:00:00Z`, `${to}T00:00:00Z`];
+export { clearEnergyCache };
 
 function computeView(fuelData, { period, anchor, range, cmp, inProgress }) {
   const fuels = {};
@@ -173,7 +150,7 @@ export function useEnergyData({ period, anchor, now }) {
       const account = await cached(`${prefix}|account`, () => client.getAccount());
       const fetchRange = (fuel, r) => {
         const [fromIso, toIso] = toInstants(r);
-        return cached(`${prefix}|${fuel}|${fromIso}|${toIso}`, () =>
+        return cached(readingsKey(prefix, fuel, r), () =>
           client.getFuelData(fuel, account[fuel], fromIso, toIso, { gasUnits }));
       };
       const present = FUELS.filter((f) => account[f]);
