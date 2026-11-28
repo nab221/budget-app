@@ -67,6 +67,17 @@ describe('Energy tab', () => {
     expect(screen.getByRole('button', { name: 'Next period' }).disabled).toBe(false);
   });
 
+  it('withholds the suggestion, and says why, when the balance can\'t be read', async () => {
+    await configure();
+    globalThis.fetch = fakeOctopus({ balanceStatus: 500 });
+    render(<Energy onNavigate={() => {}} now={NOW} />);
+    await screen.findByText('648 kWh', {}, { timeout: 5000 });
+    const dd = screen.getByRole('region', { name: 'Direct Debit' });
+    expect(dd.textContent).toMatch(/Balance unavailable/);
+    expect(dd.textContent).toMatch(/Needs your Octopus balance — try ↻/);
+    expect(dd.textContent).not.toMatch(/Needs 12 months/);
+  });
+
   it('explains a rejected API key', async () => {
     await configure();
     globalThis.fetch = fakeOctopus({ accountStatus: 401 });

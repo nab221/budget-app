@@ -342,6 +342,7 @@ describe('suggestDirectDebit', () => {
       projectedAnnualPence: 168375,
       suggestedMonthlyPence: 13700,
       monthsAvailable: 12,
+      withheld: null,
     });
   });
 
@@ -353,8 +354,21 @@ describe('suggestDirectDebit', () => {
     expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: 200000 }).suggestedMonthlyPence).toBe(0);
   });
 
-  it('treats an unknown balance as zero', () => {
-    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: null }).suggestedMonthlyPence).toBe(14100);
+  it('withholds the suggestion when the balance is unknown, and says why', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: null })).toMatchObject({
+      projectedAnnualPence: 168375,
+      suggestedMonthlyPence: null,
+      withheld: 'balance',
+    });
+  });
+
+  it('says a missing price, not missing history, withheld it', () => {
+    const noPrice = { ...gas, prices: { unitRate: null, standingCharge: null } };
+    expect(suggestDirectDebit({ fuels: [elec, noPrice], balancePence: 0 }).withheld).toBe('price');
+  });
+
+  it('has nothing withheld when it can suggest', () => {
+    expect(suggestDirectDebit({ fuels: [elec, gas], balancePence: 0 }).withheld).toBeNull();
   });
 
   it('withholds the suggestion with fewer than 12 months of readings', () => {
@@ -362,6 +376,7 @@ describe('suggestDirectDebit', () => {
     expect(suggestDirectDebit({ fuels: [short, gas], balancePence: 0 })).toMatchObject({
       suggestedMonthlyPence: null,
       monthsAvailable: 11,
+      withheld: 'history',
     });
   });
 

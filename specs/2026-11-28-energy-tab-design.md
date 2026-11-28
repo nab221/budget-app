@@ -178,7 +178,10 @@ has no data.
   2. `suggested = max(0, (projectedAnnual − balance) / 12)`, rounded **up** to a whole
      pound. A balance in debt raises it; credit lowers it.
   3. Fewer than 12 complete months with readings (after gap-filling) → no suggestion;
-     show "Needs 12 months of readings (have N)".
+     show "Needs 12 months of readings (have N)". Likewise withheld, with its own
+     message, when a current price or the Octopus balance is unavailable — assuming a
+     zero balance would skew the figure by the credit held. *(Added after the final
+     review.)*
   4. The panel shows the difference ("£15/mo more than you pay now").
 
 ## 5. Screen

@@ -21,13 +21,15 @@ right. A new top-level **Energy** tab, after Pension. Full design and owner deci
   Responses are cached in memory for the session only.
 - **Engine** `src/engine/energy.js` (pure, pence, tested): cost per London day per fuel =
   Σ slot kWh × the rate in force at that moment + the day's standing charge, rounded per
-  day; gas `kWh = m³ × 1.02264 × 39.5 ÷ 3.6`; month/year totals with coverage; change vs
-  the same period last year (truncated like-for-like while a period is in progress).
+  day, rounded once per period; gas `kWh = m³ × 1.02264 × 39.5 ÷ 3.6`; month/year totals
+  with coverage; change vs the same period last year (a period in progress is cut at the
+  last complete day of readings, on both sides).
 - **Direct Debit check**: *you pay* = monthly equivalent of the linked Expenses bill;
   *balance* from Octopus; *last 12 months* = the 12 complete calendar months at prices
   actually paid; *suggested* = (last 12 months' kWh, gap days filled with the month's
   daily average, × today's unit rate + 365 × today's standing charge − credit) ÷ 12,
-  rounded up to a pound, never below zero, withheld until 12 months of readings exist.
+  rounded up to a pound, never below zero, withheld until 12 months of readings exist
+  (and while the balance or a current price is unavailable).
 - **Client** `src/api/octopus.js` (fetch injected). **Settings** keys (no schema change):
   `octopusAccountNumber`, `octopusApiKey` (stored on this Mac; included in unencrypted
   backups — the owner accepted this), `energyDirectDebitBillId`, `energyGasUnits`

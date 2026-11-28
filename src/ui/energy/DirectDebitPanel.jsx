@@ -42,7 +42,13 @@ export default function DirectDebitPanel({ dd, onNavigate }) {
               )}
             </>
           ) : (
-            <span className="stat__sub muted">Needs 12 months of readings (have {dd.monthsAvailable})</span>
+            <span className="stat__sub muted">
+              {{
+                history: `Needs 12 months of readings (have ${dd.monthsAvailable})`,
+                price: 'Needs a current tariff price for each fuel',
+                balance: 'Needs your Octopus balance — try ↻',
+              }[dd.withheld] ?? 'Not available'}
+            </span>
           )}
         </div>
 

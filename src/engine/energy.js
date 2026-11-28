@@ -345,6 +345,9 @@ export function currentPrices(data, nowIso) {
 /**
  * Suggested monthly Direct Debit: the last 12 months' usage at today's prices,
  * less the credit already held, over 12, rounded up to a whole pound.
+ * Withheld — and `withheld` says why — without 12 months of readings
+ * ('history'), a current price ('price') or the account balance ('balance'):
+ * guessing a zero balance would skew the figure by the credit held.
  * @param {{ fuels: { months: object[], prices: { unitRate, standingCharge } }[], balancePence: number|null }} args
  */
 export function suggestDirectDebit({ fuels, balancePence }) {
@@ -352,18 +355,27 @@ export function suggestDirectDebit({ fuels, balancePence }) {
   const monthsAvailable = counts.length ? Math.min(...counts) : 0;
   const priced = fuels.every((f) => f.prices.unitRate != null && f.prices.standingCharge != null);
   if (monthsAvailable < 12 || !priced) {
-    return { projectedAnnualPence: null, suggestedMonthlyPence: null, monthsAvailable };
+    return {
+      projectedAnnualPence: null,
+      suggestedMonthlyPence: null,
+      monthsAvailable,
+      withheld: monthsAvailable < 12 ? 'history' : 'price',
+    };
   }
   const projected = fuels.reduce((sum, f) => {
     const kWh = f.months.reduce((a, m) => a + m.kWh, 0);
     return sum + kWh * f.prices.unitRate + 365 * f.prices.standingCharge;
   }, 0);
   const projectedAnnualPence = Math.round(projected);
-  const monthly = (projectedAnnualPence - (balancePence ?? 0)) / 12;
+  if (balancePence == null) {
+    return { projectedAnnualPence, suggestedMonthlyPence: null, monthsAvailable, withheld: 'balance' };
+  }
+  const monthly = (projectedAnnualPence - balancePence) / 12;
   return {
     projectedAnnualPence,
     suggestedMonthlyPence: Math.max(0, Math.ceil(monthly / 100) * 100),
     monthsAvailable,
+    withheld: null,
   };
 }
 
