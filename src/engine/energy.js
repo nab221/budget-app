@@ -119,3 +119,127 @@ export function percentChange(current, previous) {
   if (!previous) return null;
   return ((current - previous) / previous) * 100;
 }
+
+// ── Daily costing ───────────────────────────────────────────────────────────
+//
+// Shapes (shared with the API client and the UI):
+//   Reading   = { start: ISO instant, kWh }            (gas already in kWh)
+//   Rate      = { from: ISO, to: ISO|null, value }     (pence inc VAT)
+//   Agreement = { tariffCode, from: ISO, to: ISO|null }
+//   FuelData  = { fuel, agreements, readings, unitRates, standingCharges }
+//   DayCost   = { day, kWh, energyPence, standingPence, totalPence,
+//                 hasReadings, approximate, unsupported }
+
+const inWindow = (w, t) => Date.parse(w.from) <= t && (w.to == null || t < Date.parse(w.to));
+
+/** The rate whose [from, to) window contains `isoInstant`, or null. */
+export function rateAt(rates, isoInstant) {
+  const t = Date.parse(isoInstant);
+  const hit = rates.find((r) => inWindow(r, t));
+  return hit ? hit.value : null;
+}
+
+/**
+ * A fast `t (ms) → rate value | null` lookup for many queries: windows sorted
+ * by start and binary-searched (Agile publishes one rate per half-hour, so a
+ * linear scan per slot is quadratic over a year).
+ */
+function rateLookup(rates) {
+  const sorted = rates
+    .map((r) => ({ from: Date.parse(r.from), to: r.to == null ? Infinity : Date.parse(r.to), value: r.value }))
+    .sort((a, b) => a.from - b.from);
+  return (t) => {
+    let lo = 0;
+    let hi = sorted.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid].from <= t) { idx = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    // The latest-starting window at or before t (published windows for one
+    // tariff and payment method don't overlap).
+    return idx >= 0 && t < sorted[idx].to ? sorted[idx].value : null;
+  };
+}
+
+function agreementAt(agreements, isoInstant) {
+  const t = Date.parse(isoInstant);
+  return agreements.find((a) => inWindow(a, t)) ?? null;
+}
+
+/**
+ * One cost row per London day in [from, to). The agreement and standing
+ * charge for a day are looked up at noon UTC, clear of midnight rate changes.
+ * Energy and standing charge are each rounded to whole pence per day.
+ * @param {object} data FuelData
+ * @param {string} from yyyy-MM-dd
+ * @param {string} to   yyyy-MM-dd (exclusive)
+ */
+export function costDays(data, from, to) {
+  const byDay = new Map();
+  for (const r of data.readings) {
+    const day = londonDay(r.start);
+    if (day < from || day >= to) continue;
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(r);
+  }
+
+  const unitRate = rateLookup(data.unitRates);
+  const out = [];
+  for (let day = from; day < to; day = addDays(day, 1)) {
+    const noon = `${day}T12:00:00Z`;
+    const agreement = agreementAt(data.agreements, noon);
+    const tariff = agreement ? parseTariffCode(agreement.tariffCode) : null;
+    const unsupported = tariff?.registers === 2;
+    const standingPence = agreement ? Math.round(rateAt(data.standingCharges, noon) ?? 0) : 0;
+
+    const readings = unsupported ? [] : byDay.get(day) ?? [];
+    let kWh = 0;
+    let energy = 0;
+    for (const r of readings) {
+      kWh += r.kWh;
+      const rate = unitRate(Date.parse(r.start));
+      if (rate != null) energy += r.kWh * rate;
+    }
+    const energyPence = Math.round(energy);
+
+    out.push({
+      day,
+      kWh,
+      energyPence,
+      standingPence,
+      totalPence: energyPence + standingPence,
+      hasReadings: readings.length > 0,
+      approximate: tariff ? isIntelligentGo(tariff.product) : false,
+      unsupported,
+    });
+  }
+  return out;
+}
+
+/** Totals and coverage for a run of DayCost rows. */
+export function summarise(days) {
+  const s = { kWh: 0, energyPence: 0, standingPence: 0, totalPence: 0, daysWithReadings: 0, dayCount: days.length, approximate: false };
+  for (const d of days) {
+    s.kWh += d.kWh;
+    s.energyPence += d.energyPence;
+    s.standingPence += d.standingPence;
+    s.totalPence += d.totalPence;
+    if (d.hasReadings) s.daysWithReadings += 1;
+    if (d.approximate) s.approximate = true;
+  }
+  return s;
+}
+
+/** Chart series: totals per day (`yyyy-MM-dd`) or per month (`yyyy-MM`). */
+export function bucket(days, by) {
+  const map = new Map();
+  for (const d of days) {
+    const key = by === 'month' ? d.day.slice(0, 7) : d.day;
+    const b = map.get(key) ?? { key, totalPence: 0, kWh: 0 };
+    b.totalPence += d.totalPence;
+    b.kWh += d.kWh;
+    map.set(key, b);
+  }
+  return [...map.values()];
+}
