@@ -18,6 +18,10 @@ export const HEATING_CONSTANTS = {
   minDays: 180, // valid days in a year to analyse it
   minColdDays: 30, // of which below `coldC`
   coldC: 10,
+  // …and at least this many at or above `warmC`, and at or above the fitted
+  // balance point, so the baseline is measured rather than extrapolated.
+  minWarmDays: 30,
+  warmC: 15,
 };
 
 /** Daily gas kWh for London days in [from, to) that have every half-hour; gaps are dropped. */
@@ -44,9 +48,10 @@ const hdd = (balanceC, tempC) => Math.max(0, balanceC - tempC);
 /**
  * Change-point fit `kWh = base + slope × max(0, Tb − T)` over a grid of Tb,
  * keeping the lowest residual sum of squares among fits with slope > 0 and
- * base ≥ 0. `points`: `{ kWh, tempC }[]`. Null when nothing fits.
+ * base ≥ 0. `points`: `{ kWh, tempC }[]`. `minAbove` skips any Tb with fewer
+ * points at or above it. Null when nothing fits.
  */
-export function fitSignature(points) {
+export function fitSignature(points, { minAbove = 0 } = {}) {
   const { balanceMinC, balanceMaxC, balanceStepC } = HEATING_CONSTANTS;
   const n = points.length;
   if (n < 3) return null;
@@ -61,6 +66,7 @@ export function fitSignature(points) {
   const steps = Math.round((balanceMaxC - balanceMinC) / balanceStepC);
   for (let i = 0; i <= steps; i++) {
     const tb = balanceMinC + i * balanceStepC;
+    if (minAbove > 0 && points.filter((p) => p.tempC >= tb).length < minAbove) continue;
     let sx = 0;
     let sxx = 0;
     let sxy = 0;
@@ -111,8 +117,8 @@ export function heatingRanges(today, historyYears = 10) {
   return { current, previous, history };
 }
 
-function analyseYear(range, gasDays, tempByDay, typicalHddAt) {
-  const { minDays, minColdDays, coldC } = HEATING_CONSTANTS;
+function analyseYear(range, gasDays, tempByDay, typicalHdd) {
+  const { minDays, minColdDays, coldC, minWarmDays, warmC } = HEATING_CONSTANTS;
   const points = [];
   for (const g of gasDays) {
     if (!inRange(g.day, range)) continue;
@@ -121,45 +127,49 @@ function analyseYear(range, gasDays, tempByDay, typicalHddAt) {
     points.push({ day: g.day, tempC, kWh: g.kWh });
   }
   const coldDays = points.filter((p) => p.tempC < coldC).length;
-  const base = { range, days: points.length, coldDays, points };
-  if (points.length < minDays || coldDays < minColdDays) return { ...base, fit: null };
-  const fit = fitSignature(points);
-  if (!fit) return { ...base, fit: null };
+  const warmDays = points.filter((p) => p.tempC >= warmC).length;
+  const base = { range, days: points.length, coldDays, warmDays, points };
+  if (points.length < minDays || coldDays < minColdDays || warmDays < minWarmDays) {
+    return { ...base, fit: null, reason: 'coverage' };
+  }
+  const fit = fitSignature(points, { minAbove: minWarmDays });
+  if (!fit) return { ...base, fit: null, reason: 'no-pattern' };
   const gasKWh = points.reduce((s, p) => s + p.kWh, 0);
-  const typicalHdd = typicalHddAt(fit.balanceC, range);
+  const hddYear = typicalHdd(fit.balanceC);
   return {
     ...base,
     fit,
+    reason: null,
     gasKWh,
     baseShare: gasKWh > 0 ? Math.min(1, (fit.baseKWhPerDay * points.length) / gasKWh) : 0,
-    typicalHdd,
-    typicalKWh: fit.baseKWhPerDay * 365 + fit.kWhPerDegreeDay * typicalHdd,
+    typicalHdd: hddYear,
+    typicalKWh: fit.baseKWhPerDay * 365 + fit.kWhPerDegreeDay * hddYear,
   };
 }
+
+const pctChange = (now, before) => Math.round((now / before - 1) * 100) || 0; // never −0
 
 /**
  * The whole analysis (design §4). `gasDays` from `dailyGas`; `temps`:
  * `{ day, tempC }[]` (London days, nulls already dropped) covering
- * `ranges.history` through `ranges.current`. Returns `{ current, previous, … }`
- * where `current.fit` null means not enough data (see `current.days` /
- * `current.coldDays`).
+ * `ranges.history` (required: it is the typical weather) through
+ * `ranges.current`. Returns `{ current, previous, … }` where `current.fit` null
+ * means no analysis: `current.reason` is 'coverage' (too few days of some kind)
+ * or 'no-pattern' (gas doesn't follow the temperature).
  */
 export function analyseHeating({ gasDays, temps, ranges }) {
   const { boilerEfficiency: eff, designTempC, designIndoorC, heatPumpScop } = HEATING_CONSTANTS;
   const tempByDay = new Map(temps.map((t) => [t.day, t.tempC]));
   const historyTemps = temps.filter((t) => inRange(t.day, ranges.history));
-  // Typical weather is the 10-year history; without enough of it (< 5 years),
-  // each year's own weather.
-  const typicalHddAt = (balanceC, range) =>
-    historyTemps.length >= 5 * 365
-      ? annualDegreeDays(historyTemps, balanceC)
-      : annualDegreeDays(temps.filter((t) => inRange(t.day, range)), balanceC);
-  const typicalIsHistory = historyTemps.length >= 5 * 365;
+  const typicalHdd = (balanceC) => annualDegreeDays(historyTemps, balanceC);
 
-  const current = analyseYear(ranges.current, gasDays, tempByDay, typicalHddAt);
-  const prevYear = analyseYear(ranges.previous, gasDays, tempByDay, typicalHddAt);
+  const current = analyseYear(ranges.current, gasDays, tempByDay, typicalHdd);
+  const prevYear = analyseYear(ranges.previous, gasDays, tempByDay, typicalHdd);
   const previous = prevYear.fit ? prevYear : null;
-  const result = { current, previous, typicalIsHistory, changePct: null, colderPct: null, heatLossWPerK: null, heatPump: null, line: [], months: [] };
+  const result = {
+    current, previous, changePct: null, slopeChangePct: null, colderPct: null,
+    heatLossWPerK: null, heatPump: null, line: [], months: [],
+  };
   if (!current.fit) return result;
 
   const { baseKWhPerDay: base, kWhPerDegreeDay: slope, balanceC } = current.fit;
@@ -185,8 +195,10 @@ export function analyseHeating({ gasDays, temps, ranges }) {
 
   return {
     ...result,
-    changePct: previous ? Math.round((current.typicalKWh / previous.typicalKWh - 1) * 100) : null,
-    colderPct: typicalIsHistory && current.typicalHdd > 0 ? Math.round((actualHdd / current.typicalHdd - 1) * 100) : null,
+    changePct: previous ? pctChange(current.typicalKWh, previous.typicalKWh) : null,
+    // The house-or-boiler signal: gas per degree-day, separate from hot water and cooking.
+    slopeChangePct: previous ? pctChange(slope, previous.fit.kWhPerDegreeDay) : null,
+    colderPct: current.typicalHdd > 0 ? pctChange(actualHdd, current.typicalHdd) : null,
     heatLossWPerK: (slope * eff * 1000) / 24,
     heatPump: {
       // Heat loss × (21 − (−3)) °C, no credit for internal gains, as installers size it.

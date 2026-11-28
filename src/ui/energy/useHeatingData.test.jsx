@@ -65,7 +65,7 @@ describe('useHeatingData', () => {
 
   it('fits the signature, compares two years and fetches temperatures once from 10 years back', async () => {
     await configure();
-    const { met } = install();
+    const { met, oct } = install();
     const { result } = renderHook(() => useHeatingData({ now: NOW }));
     await waitFor(() => expect(result.current.status).toBe('ready'), READY);
     const { analysis } = result.current;
@@ -75,12 +75,30 @@ describe('useHeatingData', () => {
     expect(analysis.current.fit.baseKWhPerDay).toBeCloseTo(8, 0);
     expect(analysis.previous).not.toBeNull();
     expect(Math.abs(analysis.changePct)).toBeLessThanOrEqual(1);
-    expect(analysis.typicalIsHistory).toBe(true);
+    expect(analysis.slopeChangePct).toBe(0);
     expect(met).toHaveBeenCalledTimes(1);
     const q = new URL(met.mock.calls[0][0]).searchParams;
     expect(q.get('start_date')).toBe('2014-11-01');
     expect(q.get('end_date')).toBe('2026-10-31');
     expect(q.get('latitude')).toBe('52.5');
+    // Readings only: no tariff rates are fetched for the analysis.
+    expect(oct.mock.calls.filter(([u]) => /standard-unit-rates|standing-charges/.test(u))).toHaveLength(0);
+  });
+
+  it('drops days the archive has no temperature for', async () => {
+    await configure();
+    install({ meteo: { dailyTemp: (d) => (d >= '2026-10-29' ? null : tempOn(d)) } });
+    const { result } = renderHook(() => useHeatingData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('ready'), READY);
+    expect(result.current.analysis.current.days).toBe(362);
+  });
+
+  it('fails with a temperature error when the 10-year history is mostly missing', async () => {
+    await configure();
+    install({ meteo: { dailyTemp: (d) => (d < '2021-01-01' ? null : tempOn(d)) } });
+    const { result } = renderHook(() => useHeatingData({ now: NOW }));
+    await waitFor(() => expect(result.current.status).toBe('error'), READY);
+    expect(result.current.error.subject).toBe('temperature');
   });
 
   it('says so when the account has no gas meter', async () => {
@@ -95,7 +113,7 @@ describe('useHeatingData', () => {
     install({ octopus: {} });
     const { result } = renderHook(() => useHeatingData({ now: NOW }));
     await waitFor(() => expect(result.current.status).toBe('insufficient'), READY);
-    expect(result.current.coverage.days).toBe(365);
+    expect(result.current.coverage).toMatchObject({ days: 365, reason: 'no-pattern' });
     expect(result.current.analysis).toBeNull();
   });
 

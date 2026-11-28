@@ -4,7 +4,7 @@ import { gatherEnergyConfig } from '../../db/energyData.js';
 import { settings, normaliseSolarPlan } from '../../db/settings.js';
 import { dispatchMutation } from '../../db/events.js';
 import { createOctopusClient } from '../../api/octopus.js';
-import { createOpenMeteoClient } from '../../api/openMeteo.js';
+import { createOpenMeteoClient, OpenMeteoError } from '../../api/openMeteo.js';
 import { addDays, londonDay } from '../../engine/energy.js';
 import { analyseHeating, dailyGas, heatingRanges } from '../../engine/heating.js';
 import { cached, clearEnergyCache, readingsKey, toInstants } from './energyCache.js';
@@ -20,6 +20,8 @@ function codedError(message, code, cause) {
   if (cause) error.cause = cause;
   return error;
 }
+
+const MIN_HISTORY_DAYS = 5 * 365;
 
 export const hasLocation = (plan) => Boolean(plan && plan.latitude != null && plan.longitude != null);
 
@@ -65,9 +67,10 @@ export function useHeatingData({ now } = {}) {
       const account = await cached(`${prefix}|account`, () => octopus.getAccount());
       if (!account.gas) return { noGas: true, ranges };
       const [fromIso, toIso] = toInstants(gasRange);
-      const [fuelData, daily] = await Promise.all([
-        cached(readingsKey(prefix, 'gas', gasRange), () =>
-          octopus.getFuelData('gas', account.gas, fromIso, toIso, { gasUnits })),
+      const [readings, daily] = await Promise.all([
+        // Readings only: the analysis needs no rates (a separate key from the Usage view's FuelData).
+        cached(`${readingsKey(prefix, 'gas', gasRange)}|readings`, () =>
+          octopus.getConsumption('gas', account.gas, fromIso, toIso, { gasUnits })),
         cached(['temperature', latitude, longitude, ranges.history.from, lastDay].join('|'), () =>
           openMeteo.getDailyTemperature({ latitude, longitude, startDate: ranges.history.from, endDate: lastDay })),
       ]);
@@ -76,7 +79,11 @@ export function useHeatingData({ now } = {}) {
         const tempC = daily.meanC[i];
         if (Number.isFinite(tempC)) temps.push({ day, tempC });
       });
-      return { noGas: false, ranges, gasDays: dailyGas(fuelData.readings, gasRange.from, gasRange.to), temps };
+      // The 10-year history is the typical weather; the analysis can't run without most of it.
+      if (temps.filter((t) => t.day < ranges.history.to).length < MIN_HISTORY_DAYS) {
+        throw new OpenMeteoError('http', 'too little temperature history', 'temperature');
+      }
+      return { noGas: false, ranges, gasDays: dailyGas(readings, gasRange.from, gasRange.to), temps };
     })().then(
       (data) => {
         if (cancelled || run !== runRef.current) return;
@@ -134,7 +141,14 @@ export function useHeatingData({ now } = {}) {
     status,
     error,
     analysis: status === 'ready' ? analysis : null,
-    coverage: analysis ? { days: analysis.current.days, coldDays: analysis.current.coldDays } : null,
+    coverage: analysis
+      ? {
+        days: analysis.current.days,
+        coldDays: analysis.current.coldDays,
+        warmDays: analysis.current.warmDays,
+        reason: analysis.current.reason,
+      }
+      : null,
     updatedAt: current?.updatedAt ?? null,
     plan,
     saveLocation,

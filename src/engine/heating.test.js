@@ -131,6 +131,7 @@ describe('analyseHeating', () => {
     const gasDays = [...gasFor(ranges.previous, signature(8, 2.4, 15.5)), ...gasFor(ranges.current, signature(8, 1.8, 15.5))];
     const r = analyseHeating({ gasDays, temps, ranges });
     expect(r.changePct).toBeLessThan(-15);
+    expect(r.slopeChangePct).toBe(-25);
   });
 
   it('needs 180 valid days including 30 cold ones', () => {
@@ -139,14 +140,31 @@ describe('analyseHeating', () => {
     const r = analyseHeating({ gasDays: summer, temps, ranges });
     expect(r.current.fit).toBeNull();
     expect(r.current.coldDays).toBe(0);
+    expect(r.current.reason).toBe('coverage');
     expect(r.heatPump).toBeNull();
   });
 
-  it('falls back to the year\'s own weather without history', () => {
-    const gasDays = gasFor(ranges.current, signature(8, 2.4, 15.5));
-    const r = analyseHeating({ gasDays, temps: temps.filter((t) => t.day >= ranges.current.from), ranges });
-    expect(r.typicalIsHistory).toBe(false);
-    expect(r.colderPct).toBeNull();
-    expect(r.current.typicalKWh).toBeCloseTo(r.current.gasKWh * (365 / r.current.days), 6);
+  it('rejects a winter-only year instead of extrapolating its baseline', () => {
+    // The previous year's meter only reported below 9 °C (comms down all summer).
+    const f = signature(8, 2.4, 15.5);
+    const winterPrev = gasFor(ranges.previous, f).filter((g) => tempOf.get(g.day) < 9);
+    const r = analyseHeating({ gasDays: [...winterPrev, ...gasFor(ranges.current, f)], temps, ranges });
+    expect(r.previous).toBeNull();
+    expect(r.changePct).toBeNull();
+    expect(r.slopeChangePct).toBeNull();
+  });
+
+  it('says when gas does not follow the temperature', () => {
+    const gasDays = gasFor(ranges.current, () => 12);
+    const r = analyseHeating({ gasDays, temps, ranges });
+    expect(r.current.fit).toBeNull();
+    expect(r.current.reason).toBe('no-pattern');
+  });
+
+  it('keeps a baseline change out of the house-or-boiler signal', () => {
+    const gasDays = [...gasFor(ranges.previous, signature(8, 2.4, 15.5)), ...gasFor(ranges.current, signature(10, 2.4, 15.5))];
+    const r = analyseHeating({ gasDays, temps, ranges });
+    expect(r.changePct).toBeGreaterThan(3); // more gas overall…
+    expect(r.slopeChangePct).toBe(0); // …but the same gas per degree
   });
 });

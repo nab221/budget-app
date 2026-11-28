@@ -25,9 +25,9 @@ const year = (from, to, over = {}) => ({
 function analysis(over = {}) {
   return {
     current: year('2025-11-01', '2026-11-01'),
-    previous: year('2024-11-01', '2025-11-01', { typicalKWh: 11900 }),
-    typicalIsHistory: true,
+    previous: year('2024-11-01', '2025-11-01', { typicalKWh: 11900, fit: { ...fit, kWhPerDegreeDay: 2.62, baseKWhPerDay: 7.5 } }),
     changePct: -6,
+    slopeChangePct: -8,
     colderPct: -8,
     heatLossWPerK: 85.4,
     heatPump: { peakKw: 6.24, heatKWh: 9520, electricityKWh: 3173 },
@@ -57,26 +57,28 @@ describe('HeatingView', () => {
     expect(sig).toContain('assuming an 85%-efficient boiler');
     expect(sig).toContain('explains 93%');
     const yoy = screen.getByRole('region', { name: 'Year on year' }).textContent;
-    expect(yoy).toContain('In a typical year, your house as it ran over the last 12 months would use 11,200 kWh of gas.');
-    expect(yoy).toContain("6% less than the year before, which comes to 11,900 kWh on the same basis (Nov 2024 – Oct 2025) — your house or boiler is using less gas");
+    expect(yoy).toContain('would use 11,200 kWh of gas — 6% less than the year before (11,900 kWh, Nov 2024 – Oct 2025).');
+    expect(yoy).toContain('Gas for each degree colder: 2.4 kWh a day, against 2.6 the year before — 8% less: the house is losing less heat');
+    expect(yoy).toContain('Hot water and cooking: 8 kWh a day, against 7.5 the year before.');
     expect(yoy).toContain('8% milder than the 10-year average');
     const hp = screen.getByRole('region', { name: 'Heat pump' }).textContent;
     expect(hp).toContain('About 6.2 kW');
     expect(hp).toContain("to keep the house at 21 °C when it's −3 °C outside");
-    expect(hp).toContain('9,520 kWh of heat');
+    expect(hp).toContain('9,520 kWh of heat, including hot water and cooking');
     expect(hp).toContain('3,173 kWh of electricity');
     expect(screen.getByText(/can't be measured from a gas meter/)).toBeTruthy();
   });
 
   it('asks for another year when there is no previous one, and handles a year with no change', () => {
-    heating.mockReturnValue(state({ analysis: analysis({ previous: null, changePct: null }) }));
+    heating.mockReturnValue(state({ analysis: analysis({ previous: null, changePct: null, slopeChangePct: null }) }));
     render(<HeatingView />);
     expect(screen.getByText('Needs another year of complete readings to compare years.')).toBeTruthy();
     cleanup();
-    heating.mockReturnValue(state({ analysis: analysis({ changePct: 3, colderPct: 1 }) }));
+    heating.mockReturnValue(state({ analysis: analysis({ changePct: 3, slopeChangePct: -2, colderPct: 1 }) }));
     render(<HeatingView />);
     const yoy = screen.getByRole('region', { name: 'Year on year' }).textContent;
-    expect(yoy).toContain('about the same as the year before, which comes to 11,900 kWh on the same basis (Nov 2024 – Oct 2025).');
+    expect(yoy).toContain('about the same as the year before (11,900 kWh');
+    expect(yoy).toContain('— about the same: no sign of the house or boiler changing.');
     expect(yoy).toContain('about as cold as the 10-year average');
   });
 
@@ -118,9 +120,13 @@ describe('HeatingView', () => {
     render(<HeatingView />);
     expect(screen.getByText('Your Octopus account has no gas meter.')).toBeTruthy();
     cleanup();
-    heating.mockReturnValue(state({ status: 'insufficient', analysis: null, coverage: { days: 120, coldDays: 10 } }));
+    heating.mockReturnValue(state({ status: 'insufficient', analysis: null, coverage: { days: 120, coldDays: 10, warmDays: 40, reason: 'coverage' } }));
     render(<HeatingView />);
-    expect(screen.getByText(/Needs at least 180 days .* \(have 120, 10 cold\)/)).toBeTruthy();
+    expect(screen.getByText(/Needs at least 180 days .* 30 at 15 °C or above \(have 120: 10 cold, 40 warm\)/)).toBeTruthy();
+    cleanup();
+    heating.mockReturnValue(state({ status: 'insufficient', analysis: null, coverage: { days: 365, coldDays: 120, warmDays: 90, reason: 'no-pattern' } }));
+    render(<HeatingView />);
+    expect(screen.getByText(/doesn't rise when it gets colder/)).toBeTruthy();
   });
 
   it('is reached from the Energy tab switch', () => {

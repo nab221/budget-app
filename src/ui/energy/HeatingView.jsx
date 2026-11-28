@@ -11,7 +11,9 @@ import { useHeatingData } from './useHeatingData.js';
 import RefreshControl from './RefreshControl.jsx';
 import { formatKWh, monthLabel } from './format.js';
 
-const { boilerEfficiency, designTempC, designIndoorC, heatPumpScop, minDays, minColdDays, coldC } = HEATING_CONSTANTS;
+const {
+  boilerEfficiency, designTempC, designIndoorC, heatPumpScop, minDays, minColdDays, coldC, minWarmDays, warmC,
+} = HEATING_CONSTANTS;
 const EFF_PCT = Math.round(boilerEfficiency * 100);
 const SAME_PCT = 3;
 
@@ -90,34 +92,41 @@ function Signature({ analysis }) {
   );
 }
 
+/** "8% less" / "about the same" — within ±3% is noise in a one-year fit. */
+const change = (pct) => (Math.abs(pct) <= SAME_PCT ? 'about the same' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'}`);
+
 function YearOnYear({ analysis }) {
-  const { current, previous, changePct, colderPct, typicalIsHistory } = analysis;
-  const weather = typicalIsHistory ? 'a typical year' : "that year's weather";
-  let compare;
-  if (!previous) compare = <p className="muted">Needs another year of complete readings to compare years.</p>;
-  else {
-    // Within ±3% is noise in a one-year fit: don't call it a change.
-    const steady = Math.abs(changePct) <= SAME_PCT;
-    const how = steady ? 'about the same as' : `${Math.abs(changePct)}% ${changePct < 0 ? 'less' : 'more'} than`;
-    let verdict = '.';
-    if (!steady) {
-      verdict = ` — your house or boiler is using ${changePct < 0 ? 'less' : 'more'} gas for the same weather.`;
-    }
-    compare = (
-      <p>
-        That&apos;s {how} the year before, which comes to {formatKWh(previous.typicalKWh)} on the same basis
-        ({rangeLabel(previous.range)}){verdict}
-      </p>
-    );
+  const { current, previous, changePct, slopeChangePct, colderPct } = analysis;
+  let verdict = '';
+  if (previous) {
+    if (Math.abs(slopeChangePct) <= SAME_PCT) verdict = ': no sign of the house or boiler changing.';
+    else if (slopeChangePct < 0) verdict = ': the house is losing less heat, or the heating is set lower or on for less time.';
+    else verdict = ': the house is losing more heat, the boiler is less efficient, or the heating is set higher or on for longer.';
   }
   return (
     <section className="panel energy__lines" aria-label="Year on year">
       <h3 className="panel__title">Weather-adjusted</h3>
       <p>
-        In {weather}, your house as it ran over the last 12 months would use{' '}
-        <strong>{formatKWh(current.typicalKWh)}</strong> of gas.
+        In a typical year, your house as it ran over the last 12 months would use{' '}
+        <strong>{formatKWh(current.typicalKWh)}</strong> of gas
+        {previous
+          ? <> — {change(changePct)}{Math.abs(changePct) <= SAME_PCT ? ' as' : ' than'} the year before ({formatKWh(previous.typicalKWh)}, {rangeLabel(previous.range)}).</>
+          : '.'}
       </p>
-      {compare}
+      {previous ? (
+        <>
+          <p>
+            Gas for each degree colder: <strong>{one(current.fit.kWhPerDegreeDay)} kWh</strong> a day, against{' '}
+            {one(previous.fit.kWhPerDegreeDay)} the year before — {change(slopeChangePct)}{verdict}
+          </p>
+          <p>
+            Hot water and cooking: {one(current.fit.baseKWhPerDay)} kWh a day, against{' '}
+            {one(previous.fit.baseKWhPerDay)} the year before.
+          </p>
+        </>
+      ) : (
+        <p className="muted">Needs another year of complete readings to compare years.</p>
+      )}
       {colderPct != null && (
         <p className="muted">
           {Math.abs(colderPct) <= 1
@@ -138,7 +147,7 @@ function HeatPump({ analysis }) {
         <strong>About {one(peakKw)} kW</strong> to keep the house at {temp(designIndoorC)} when it&apos;s {temp(designTempC)} outside.
       </p>
       <p>
-        A typical year needs about {formatKWh(heatKWh)} of heat, including hot water — about{' '}
+        A typical year needs about {formatKWh(heatKWh)} of heat, including hot water and cooking — about{' '}
         <strong>{formatKWh(electricityKWh)} of electricity</strong> for a heat pump (seasonal efficiency {heatPumpScop}).
       </p>
       <p className="muted">An installer&apos;s room-by-room heat-loss survey is still needed before buying.</p>
@@ -278,10 +287,17 @@ export default function HeatingView({ now, onNavigate, headerSlot = null }) {
 
       {status === 'no-gas' && <p className="panel muted">Your Octopus account has no gas meter.</p>}
 
-      {status === 'insufficient' && (
+      {status === 'insufficient' && data.coverage?.reason === 'no-pattern' && (
+        <p className="panel muted">
+          Your gas use doesn&apos;t rise when it gets colder, so there&apos;s no heating pattern to measure. Is the
+          heating electric, or are the gas units in Settings → Energy right?
+        </p>
+      )}
+      {status === 'insufficient' && data.coverage?.reason !== 'no-pattern' && (
         <p className="panel muted">
           Needs at least {minDays} days of complete gas readings in the last 12 months, including {minColdDays} days
-          below {coldC} °C (have {data.coverage?.days ?? 0}, {data.coverage?.coldDays ?? 0} cold).
+          below {coldC} °C and {minWarmDays} at {warmC} °C or above (have {data.coverage?.days ?? 0}:{' '}
+          {data.coverage?.coldDays ?? 0} cold, {data.coverage?.warmDays ?? 0} warm).
         </p>
       )}
 
