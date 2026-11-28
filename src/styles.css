@@ -688,6 +688,17 @@ body {
 .settings-group > h3 {
   margin: 0 0 0.75rem;
 }
+.input-with-action {
+  display: flex;
+  gap: 0.5rem;
+}
+.input-with-action .input {
+  flex: 1;
+  min-width: 0;
+}
+.settings-flash p {
+  margin: 0.25rem 0;
+}
 .settings-flash {
   color: var(--ok);
   font-size: 0.9rem;
