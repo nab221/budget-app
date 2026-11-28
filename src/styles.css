@@ -2014,3 +2014,7 @@ body.privacy .chart:hover {
   text-align: left;
   font-size: 0.9rem;
 }
+
+.energy__status:empty {
+  margin: 0;
+}

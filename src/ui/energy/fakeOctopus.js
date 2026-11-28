@@ -4,7 +4,8 @@
  * 0.5 kWh a slot (0.4 before 2026), gas 0.1 m³ a slot, on Flexible Octopus
  * with flat rates. `delays` maps a URL substring to a response delay (ms);
  * `gapDays` lists UTC dates (`yyyy-MM-dd`) with no readings for either fuel;
- * `readingsUntil` (ISO instant) is when the meter data stops arriving.
+ * `readingsUntil` (ISO instant) is when the meter data stops arriving, and
+ * `gasReadingsUntil` overrides it for gas; `noUnitRates` publishes no unit rates.
  */
 import { vi } from 'vitest';
 
@@ -38,7 +39,7 @@ function readings(from, to, perSlot, gapDays = [], until = null) {
   return out;
 }
 
-export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {}, gapDays = [], readingsUntil = null } = {}) {
+export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus = 200, delays = {}, gapDays = [], readingsUntil = null, gasReadingsUntil = null, noUnitRates = false } = {}) {
   return vi.fn(async (url, init) => {
     const delay = Object.entries(delays).find(([k]) => url.includes(k))?.[1];
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -54,7 +55,8 @@ export function fakeOctopus({ accountStatus = 200, balance = 4800, balanceStatus
     if (url.includes('/electricity-meter-points/')) {
       return page(readings(from, to, (t) => (t < Date.parse('2026-01-01T00:00:00Z') ? 0.4 : 0.5), gapDays, readingsUntil));
     }
-    if (url.includes('/gas-meter-points/')) return page(readings(from, to, () => 0.1, gapDays, readingsUntil));
+    if (url.includes('/gas-meter-points/')) return page(readings(from, to, () => 0.1, gapDays, gasReadingsUntil ?? readingsUntil));
+    if (noUnitRates && url.includes('standard-unit-rates')) return page([]);
     const gas = url.includes('/gas-tariffs/');
     const value = url.includes('standing-charges')
       ? (gas ? RATES.gasStanding : RATES.elecStanding)

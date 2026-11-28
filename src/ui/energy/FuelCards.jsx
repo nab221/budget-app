@@ -16,10 +16,18 @@ function Change({ pct, label }) {
 export default function FuelCards({ view, period, comparisonFrom }) {
   const label = comparisonLabel(period, comparisonFrom);
   const entries = Object.entries(view.fuels);
-  const lowest = entries
-    .map(([, f]) => f.summary)
-    .reduce((a, s) => (a == null || s.daysWithReadings < a.daysWithReadings ? s : a), null);
-  const dayCount = lowest?.dayCount ?? 0;
+  const summaries = entries.map(([, f]) => f.summary);
+  const first = summaries[0];
+  // Fuels are cut separately (late readings), so coverage can differ.
+  const sameCoverage = summaries.every(
+    (s) => s.dayCount === first?.dayCount && s.daysWithReadings === first?.daysWithReadings
+  );
+  const dayCount = Math.max(0, ...summaries.map((s) => s.dayCount));
+  const soFar = view.inProgress ? ' so far' : '';
+  const fuelCoverage = (fuel, s) =>
+    s.dayCount === 0
+      ? `${FUEL_LABELS[fuel]}: no readings yet`
+      : `${FUEL_LABELS[fuel]}: readings for ${s.daysWithReadings} of ${s.dayCount} days${soFar}`;
 
   return (
     <section className="panel" aria-label="Usage and cost">
@@ -42,10 +50,17 @@ export default function FuelCards({ view, period, comparisonFrom }) {
 
       {dayCount === 0 ? (
         <p className="muted">No readings yet for this period.</p>
+      ) : sameCoverage ? (
+        <p className="muted energy__coverage">
+          Readings for {first.daysWithReadings} of {first.dayCount} days{soFar}
+        </p>
       ) : (
         <p className="muted energy__coverage">
-          Readings for {lowest.daysWithReadings} of {dayCount} days{view.inProgress ? ' so far' : ''}
+          {entries.map(([fuel, f]) => fuelCoverage(fuel, f.summary)).join(' · ')}
         </p>
+      )}
+      {view.unpriced && (
+        <p className="muted">Some usage has no published price yet, so the cost shown is too low</p>
       )}
       {view.approximate && (
         <p className="muted">Intelligent Octopus Go — smart-charge slots may have been billed cheaper</p>

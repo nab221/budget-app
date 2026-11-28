@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveData } from '../../db/useLiveData.js';
 import { gatherEnergyConfig } from '../../db/energyData.js';
+import { dispatchMutation } from '../../db/events.js';
 import { createOctopusClient } from '../../api/octopus.js';
 import {
   addDays,
@@ -90,6 +91,7 @@ function computeView(fuelData, { period, anchor, range, cmp, inProgress }) {
     chart: [...chart.values()],
     inProgress,
     approximate: list.some((f) => f.summary.approximate),
+    unpriced: list.some((f) => f.summary.unpriced),
     unsupported,
   };
 }
@@ -121,7 +123,7 @@ function computeDirectDebit(ddFuelData, { last12, nowIso, ddBill, balance }) {
  * @param {{ period: 'month'|'year', anchor: string, now?: Date }} args
  */
 export function useEnergyData({ period, anchor, now }) {
-  const { data: config } = useLiveData(gatherEnergyConfig, []);
+  const { data: config, error: configError } = useLiveData(gatherEnergyConfig, []);
   const [tick, setTick] = useState(0);
   const [state, setState] = useState({ status: 'loading', error: null, view: null, dd: null, updatedAt: null });
   const runRef = useRef(0);
@@ -136,6 +138,14 @@ export function useEnergyData({ period, anchor, now }) {
     : null;
 
   useEffect(() => {
+    if (configError) {
+      // Reading the settings from the database failed: say so (Retry re-reads).
+      const error = new Error("Couldn't read your Energy settings");
+      error.code = 'settings';
+      error.cause = configError;
+      setState((s) => ({ ...s, status: 'error', error }));
+      return undefined;
+    }
     if (!config) return undefined;
     if (!config.configured) {
       setState({ status: 'unconfigured', error: null, view: null, dd: null, updatedAt: null });
@@ -197,10 +207,11 @@ export function useEnergyData({ period, anchor, now }) {
     );
 
     return () => { cancelled = true; };
-  }, [configKey, period, anchor, tick, nowMs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [configKey, configError, period, anchor, tick, nowMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = useMemo(() => () => {
     clearEnergyCache();
+    dispatchMutation(); // re-reads the settings too (live queries re-run)
     setCapturedNow(Date.now());
     setTick((t) => t + 1);
   }, []);

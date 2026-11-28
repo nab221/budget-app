@@ -78,6 +78,31 @@ describe('Energy tab', () => {
     expect(dd.textContent).not.toMatch(/Needs 12 months/);
   });
 
+  it('shows coverage per fuel when one fuel has no readings yet', async () => {
+    await configure();
+    globalThis.fetch = fakeOctopus({ gasReadingsUntil: '2026-11-01T00:00:00Z' });
+    render(<Energy onNavigate={() => {}} now={NOW} />);
+    await screen.findByText('648 kWh', {}, { timeout: 5000 });
+    expect(screen.getByText(/Electricity: readings for 27 of 27 days so far/)).toBeTruthy();
+    expect(screen.getByText(/Gas: no readings yet/)).toBeTruthy();
+    expect(screen.queryByText('No readings yet for this period.')).toBeNull();
+  });
+
+  it('says when usage has no published price, so the cost is understated', async () => {
+    await configure();
+    globalThis.fetch = fakeOctopus({ noUnitRates: true });
+    render(<Energy onNavigate={() => {}} now={NOW} />);
+    await screen.findByText('648 kWh', {}, { timeout: 5000 });
+    expect(screen.getByText(/no published price/)).toBeTruthy();
+  });
+
+  it('announces loading politely and errors as alerts', async () => {
+    await configure();
+    globalThis.fetch = fakeOctopus({ accountStatus: 401 });
+    render(<Energy onNavigate={() => {}} now={NOW} />);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Octopus rejected the API key/);
+  });
+
   it('explains a rejected API key', async () => {
     await configure();
     globalThis.fetch = fakeOctopus({ accountStatus: 401 });

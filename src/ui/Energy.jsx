@@ -81,14 +81,18 @@ export default function Energy({ onNavigate, now }) {
 
       {data.status === 'error' && (
         <div className="panel">
-          <p className="form__error">{octopusErrorMessage(data.error)}</p>
-          {['network', 'http'].includes(data.error?.code) || !data.error?.code ? (
+          <p className="form__error" role="alert">
+            {data.error?.code === 'settings' ? data.error.message : octopusErrorMessage(data.error)}
+          </p>
+          {['network', 'http', 'settings'].includes(data.error?.code) || !data.error?.code ? (
             <button type="button" className="btn" onClick={data.refresh}>Retry</button>
           ) : null}
         </div>
       )}
 
-      {data.status === 'loading' && !data.view && <p className="muted">Loading from Octopus…</p>}
+      <p className="muted energy__status" role="status" aria-live="polite">
+        {data.status === 'loading' && !data.view ? 'Loading from Octopus…' : ''}
+      </p>
 
       {data.dd && data.status !== 'error' && <DirectDebitPanel dd={data.dd} onNavigate={onNavigate} />}
       {data.view && data.status !== 'error' && (
