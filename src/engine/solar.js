@@ -298,15 +298,18 @@ export function simulate({ slots, solar, kwp, batteryKwh, tariff, carHomeDays })
       weekSolarToCar += toCar;
 
       if (tariff.gridCharge && tariff.cheap[s.slotOfDay]) {
-        const g = Math.min(batteryPower, Math.max(0, target.get(s.month) - soc) / eff);
+        // 5 kW is per slot: grid charge shares it with this slot's solar charge.
+        const g = Math.min(batteryPower - charge, Math.max(0, target.get(s.month) - soc) / eff);
         soc += g * eff;
         addImport(s, g + H); // no discharge in the cheap window
       } else {
         const d = Math.min(H, soc, batteryPower);
         soc -= d;
         addImport(s, H - d);
-        if (tariff.peakExport && tariff.peak[s.slotOfDay]) {
-          const e = Math.min(Math.max(0, soc - eveningReserve.get(s.month)), batteryPower, exportSlot - exp);
+        // Peak export only when the battery isn't charging from solar this slot,
+        // and within the 5 kW left after discharging to the house.
+        if (tariff.peakExport && tariff.peak[s.slotOfDay] && charge === 0) {
+          const e = Math.min(Math.max(0, soc - eveningReserve.get(s.month)), batteryPower - d, exportSlot - exp);
           soc -= e;
           exp += e;
         }

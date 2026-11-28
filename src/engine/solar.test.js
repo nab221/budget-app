@@ -372,6 +372,62 @@ describe('simulate', () => {
     expect(r.exportKWh).toBeCloseTo(11.04, 9);
   });
 
+  describe('battery power limit: 2.5 kWh per slot (5 kW)', () => {
+    it('caps solar charging at 2.5 kWh in a slot', () => {
+      // Solar 4, house 0, 10 kWh battery: charge min(4, 2.5, 10/0.9) = 2.5, export min(1.5, 1.84) = 1.5.
+      const slots = days('2026-06-02', '2026-06-03');
+      const r = run(slots, { kwp: 1, batteryKwh: 10, solar: solarFor(slots, (s) => (s.slotOfDay === 24 ? 4 : 0)) });
+      expect(r.solarToBatteryKWh).toBeCloseTo(2.5, 9);
+      expect(r.exportKWh).toBeCloseTo(1.5, 9);
+      expect(r.clippedKWh).toBeCloseTo(0, 9);
+      expectSolarConserved(r);
+    });
+
+    it('caps discharge at 2.5 kWh in a slot', () => {
+      // Battery 4.5 filled by solar 2.5 at slots 20, 21 (2 × 2.25). Slot 36 house 4: discharge 2.5,
+      // import 1.5 × 25 = 37.5; cost 87.5 -> 88.
+      const slots = days('2026-06-02', '2026-06-03', { house: (s) => (s.slotOfDay === 36 ? 4 : 0) });
+      const r = run(slots, { kwp: 1, batteryKwh: 4.5, solar: solarFor(slots, (s) => (s.slotOfDay === 20 || s.slotOfDay === 21 ? 2.5 : 0)) });
+      expect(r.importKWh).toBeCloseTo(1.5, 9);
+      expect(r.costPence).toBe(88);
+      expectSolarConserved(r);
+    });
+
+    it('shares the limit between solar and grid charging in a cheap slot', () => {
+      // One cheap slot (slot 1, 9.4p), solar 2 there, house 0, battery 10 -> surplus 2, target 8.
+      // Solar charge 2 (soc 1.8), then grid g = min(2.5 − 2, (8 − 1.8)/0.9) = 0.5 (uncapped: 2.5).
+      // import 0.5 × 9.4 = 4.7; cost 54.7 -> 55.
+      const oneCheap = buildTariff({ id: 'go', label: 'Go', importPrices: Array.from({ length: 48 }, (_, i) => (i === 1 ? 9.4 : 30)), exportPrices: flat(15), standingPence: 50 });
+      const slots = days('2026-06-02', '2026-06-03');
+      const r = run(slots, { kwp: 1, batteryKwh: 10, tariff: oneCheap, solar: solarFor(slots, (s) => (s.slotOfDay === 1 ? 2 : 0)) });
+      expect(r.solarToBatteryKWh).toBeCloseTo(2, 9);
+      expect(r.importKWh).toBeCloseTo(0.5, 9);
+      expect(r.costPence).toBe(55);
+      expectSolarConserved(r);
+    });
+
+    it('flux peak export shares the limit with discharge to the house', () => {
+      // Battery 15, kwp 0 -> soc 13.5 after the cheap window (as the export-cap test), reserve 0.
+      // Slot 32 house 1: discharge 1, export min(13.5 − 1, 2.5 − 1, 1.84) = 1.5 (not 1.84).
+      // Slots 33–37: 1.84 × 5 = 9.2. Export 10.7 (uncapped by power: 11.04).
+      const slots = days('2026-03-03', '2026-03-04', { house: (s) => (s.slotOfDay === 32 ? 1 : 0) });
+      const r = run(slots, { batteryKwh: 15, tariff: FLUX });
+      expect(r.importKWh).toBeCloseTo(15, 9);
+      expect(r.exportKWh).toBeCloseTo(10.7, 9);
+    });
+
+    it('flux does not export from the battery in a slot where solar is charging it', () => {
+      // kwp 1, solar 1 at slot 32, battery 15: surplus 1 -> target 14; cheap slots 4–9 charge 2.5 each
+      // -> soc 13.5 (import 15). Slot 32: solar charge min(1, 2.5, 1.5/0.9) = 1 -> soc 14.4, no battery export.
+      // Slots 33–37: 1.84 × 5 = 9.2 (exporting at slot 32 too would give 11.04).
+      const slots = days('2026-03-03', '2026-03-04');
+      const r = run(slots, { kwp: 1, batteryKwh: 15, tariff: FLUX, solar: solarFor(slots, (s) => (s.slotOfDay === 32 ? 1 : 0)) });
+      expect(r.solarToBatteryKWh).toBeCloseTo(1, 9);
+      expect(r.importKWh).toBeCloseTo(15, 9);
+      expect(r.exportKWh).toBeCloseTo(9.2, 9);
+    });
+  });
+
   it('runs a clock-change week and counts 7 standing-charge days', () => {
     // Mon 19 – Sun 25 Oct 2026: 7 × 48 + 2 = 338 slots × 0.1 = 33.8 kWh × 25 = 845p; standing 350; cost 1195.
     const slots = days('2026-10-19', '2026-10-26', { house: () => 0.1 });
