@@ -44,15 +44,17 @@ export default function EnergySettings() {
   // a result for credentials that have since changed is dropped.
   const testRun = useRef(0);
 
-  // Sync each draft only when ITS stored value changes, and only if the draft
-  // hasn't been edited since (it still equals what was last saved or last
-  // loaded) — so a save landing late never overwrites newer typing, in this
-  // field or the other one.
+  // Sync each draft only when ITS stored value changes, only once no save of
+  // that field is still pending (an earlier save's refresh never replaces a
+  // later one), and only if the draft hasn't been edited since it was last
+  // loaded or sent — so a late save never overwrites newer typing.
   const storedAccount = data?.config.accountNumber;
   const storedKey = data?.config.apiKey;
   const synced = useRef({ account: '', key: '' }); // last value loaded or sent
+  const pending = useRef({ account: 0, key: 0 }); // saves still in flight
   const adopt = (field, setter, stored) =>
     setter((draft) => {
+      if (pending.current[field] > 0) return draft; // a newer save is coming
       if (draft !== synced.current[field]) return draft; // edited since: keep
       synced.current[field] = stored ?? '';
       return stored ?? '';
@@ -63,9 +65,14 @@ export default function EnergySettings() {
   useEffect(() => {
     if (data) adopt('key', setApiKey, storedKey);
   }, [storedKey, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const save = (field, value, saver) => {
+  const save = async (field, value, saver) => {
     synced.current[field] = value;
-    saver(value);
+    pending.current[field] += 1;
+    try {
+      await saver(value);
+    } finally {
+      pending.current[field] -= 1;
+    }
   };
 
   const editCredential = (setter) => (e) => {
