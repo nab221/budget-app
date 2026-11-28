@@ -35,6 +35,17 @@ export const SETTINGS_DEFAULTS = {
   mileageMarginalRate: 0.4,
   // Expenses tab view (design 2026-09-12): 'cards' | 'table' | 'by-date'.
   expensesView: 'cards',
+  // Energy tab (design 2026-11-28). The API key is a credential stored on
+  // this Mac only — it travels inside JSON backups (spec §8: unencrypted).
+  octopusAccountNumber: null,
+  octopusApiKey: null,
+  energyDirectDebitBillId: null, // a recurringBills id
+  energyGasUnits: 'm3', // 'm3' (SMETS2) | 'kWh' (SMETS1)
+};
+
+const trimOrNull = (s) => {
+  const t = String(s ?? '').trim();
+  return t === '' ? null : t;
 };
 
 /**
@@ -118,6 +129,16 @@ export const settings = {
   // refund bigger than the claim, or a negative one.
   setMileageMarginalRate: (rate) =>
     setSetting('mileageMarginalRate', Math.min(1, Math.max(0, Number(rate) || 0))),
+
+  // Energy tab (design 2026-11-28).
+  getOctopusAccountNumber: () => getSetting('octopusAccountNumber'),
+  setOctopusAccountNumber: (s) => setSetting('octopusAccountNumber', trimOrNull(s)?.toUpperCase() ?? null),
+  getOctopusApiKey: () => getSetting('octopusApiKey'),
+  setOctopusApiKey: (s) => setSetting('octopusApiKey', trimOrNull(s)),
+  getEnergyDirectDebitBillId: () => getSetting('energyDirectDebitBillId'),
+  setEnergyDirectDebitBillId: (id) => setSetting('energyDirectDebitBillId', id ?? null),
+  getEnergyGasUnits: () => getSetting('energyGasUnits'),
+  setEnergyGasUnits: (units) => setSetting('energyGasUnits', units === 'kWh' ? 'kWh' : 'm3'),
 
   // Expenses tab view. Anything outside EXPENSES_VIEWS is stored as 'cards'
   // so a stale or hand-edited value can never blank the tab.

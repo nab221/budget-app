@@ -68,3 +68,38 @@ describe('expensesView', () => {
     expect(EXPENSES_VIEWS).toEqual(['cards', 'table', 'by-date']);
   });
 });
+
+describe('energy settings (design 2026-11-28)', () => {
+  it('defaults to nothing configured and gas in m³', async () => {
+    expect(await settings.getOctopusAccountNumber()).toBeNull();
+    expect(await settings.getOctopusApiKey()).toBeNull();
+    expect(await settings.getEnergyDirectDebitBillId()).toBeNull();
+    expect(await getSetting('energyGasUnits')).toBe('m3');
+  });
+
+  it('trims and upper-cases the account number', async () => {
+    await settings.setOctopusAccountNumber('  a-1234abcd ');
+    expect(await settings.getOctopusAccountNumber()).toBe('A-1234ABCD');
+  });
+
+  it('trims the API key and stores blank as null', async () => {
+    await settings.setOctopusApiKey('  sk_live_abc  ');
+    expect(await settings.getOctopusApiKey()).toBe('sk_live_abc');
+    await settings.setOctopusApiKey('   ');
+    expect(await settings.getOctopusApiKey()).toBeNull();
+  });
+
+  it('only accepts m3 or kWh for gas units', async () => {
+    await settings.setEnergyGasUnits('kWh');
+    expect(await settings.getEnergyGasUnits()).toBe('kWh');
+    await settings.setEnergyGasUnits('litres');
+    expect(await settings.getEnergyGasUnits()).toBe('m3');
+  });
+
+  it('stores the linked bill id or null', async () => {
+    await settings.setEnergyDirectDebitBillId(7);
+    expect(await settings.getEnergyDirectDebitBillId()).toBe(7);
+    await settings.setEnergyDirectDebitBillId(null);
+    expect(await settings.getEnergyDirectDebitBillId()).toBeNull();
+  });
+});
